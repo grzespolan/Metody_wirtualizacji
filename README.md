@@ -1,101 +1,102 @@
 # Pilnowanie wygasających certyfikatów TLS
 
-## Format wymiany danych (JSON)
-
-Wymiana danych pomiędzy frontendem a backendem odbywa się wyłącznie za pośrednictwem protokołu HTTP w formacie `application/json`.
-
-### 1. Pobieranie danych (Response JSON)
-
-#### Lista certyfikatów (`GET /certificates`)
-Odpowiedź zwraca tablicę obiektów JSON:
-```json
-[
-  {
-    "id": 1,
-    "domain": "example.com",
-    "valid_until": "2026-12-31",
-    "status": "valid"
-  },
-  {
-    "id": 2,
-    "domain": "test.local",
-    "valid_until": "2026-11-15",
-    "status": "warning"
-  }
-]
-```
-
-#### Pojedynczy certyfikat (`GET /certificates/{id}`)
-```json
-{
-  "id": 1,
-  "domain": "example.com",
-  "valid_until": "2026-12-31",
-  "status": "valid"
-}
-```
-
-**Opis pól struktury:**
-* `id` (*integer*) – unikalny identyfikator wpisu w bazie danych.
-* `domain` (*string*) – nazwa monitorowanej domeny (min. 3, max. 255 znaków).
-* `valid_until` (*string / date*) – data wygaśnięcia certyfikatu w formacie ISO `YYYY-MM-DD`.
-* `status` (*string*) – stan ważności certyfikatu. Dozwolone wartości zdefiniowane wyrażeniem regularnym:
-  * `"valid"` – certyfikat aktywny i ważny,
-  * `"warning"` – certyfikat zbliża się do terminu wygaśnięcia,
-  * `"expired"` – certyfikat wygasł.
+Aplikacja do monitorowania ważności certyfikatów TLS domen internetowych, zarządzania urzędami certyfikacji (wystawcami) oraz audytu historii zmian wprowadzanych przez operatorów.
 
 ---
 
-### 2. Przesyłanie danych (Request JSON)
+## Architektura projektu
 
-#### Dodawanie nowego certyfikatu (`POST /certificates`)
-Klient przesyła payload JSON bez pola `id` (generowane automatycznie przez bazę danych):
+Projekt oparty jest na architekturze trójwarstwowej, uruchamianej w kontenerach Docker za pomocą Docker Compose:
+
+1. **Frontend (Nginx Alpine):**
+   * Serwuje aplikację Single Page Application (HTML5, CSS3, czysty JavaScript).
+   * Działa jako reverse proxy – przekazuje zapytania ze ścieżki `/api/` bezpośrednio do backendu wewnątrz sieci kontenerów.
+   * Wystawiony na hoście na porcie `8080`.
+
+2. **Backend (Python 3.12 / FastAPI):**
+   * Zapewnia REST API z walidacją wejścia za pomocą biblioteki Pydantic.
+   * Oblicza dynamicznie status ważności certyfikatów oraz rejestruje historię wszystkich operacji (audit log).
+   * Posiada endpoint healthcheck sprawdzający połączenie z bazą.
+   * Wystawiony na hoście na porcie `8000`.
+
+3. **Baza danych (PostgreSQL 16 Alpine):**
+   * Trzy powiązane tabele: `issuers` (wystawcy), `certificates` (certyfikaty) oraz `certificate_history` (historia operacji).
+   * Dane są utrwalane na nazwanym wolumenie `db_data`.
+   * Schemat i dane początkowe ładują się automatycznie ze skryptu `init.sql`.
+   * Brak wystawionego portu na zewnątrz – baza dostępna wyłącznie dla backendu.
+
+4. **Sieć (Docker Network):**
+   * Wszystkie serwisy działają we wspólnej, jawnie zdefiniowanej sieci bridge (`app_network`).
+
+---
+
+## Jak uruchomić projekt
+
+Projekt jest przygotowany do uruchomienia bezpośrednio po sklonowaniu repozytorium (z czystego klonu, bez ręcznych kroków).
+
+```bash
+docker compose up --build -d
+```
+
+Po uruchomieniu serwisy są dostępne pod adresami:
+* **Frontend:** [http://localhost:8080](http://localhost:8080)
+* **Backend API:** [http://localhost:8000](http://localhost:8000)
+* **Dokumentacja Swagger:** [http://localhost:8000/docs](http://localhost:8000/docs)
+
+Zatrzymanie aplikacji:
+```bash
+docker compose down
+```
+
+---
+
+## Jak uruchomić testy
+
+Testy automatyczne napisane są w frameworku `pytest` i testują działające API backendu.
+
+Uruchomienie wszystkich testów jedną komendą:
+```bash
+pytest -v
+```
+
+---
+
+## Lista endpointów API
+
+Wymiana danych odbywa się w formacie JSON (`application/json`). Opcjonalny nagłówek `X-User` pozwala zapisać w historii, kto dokonał zmiany (domyślnie: `admin`).
+
+### 1. Certyfikaty (`/certificates`)
+* `GET /certificates` – lista wszystkich certyfikatów z wyliczonym statusem i dniami do wygaśnięcia.
+* `GET /certificates/{id}` – szczegóły jednego certyfikatu (kod 404 w przypadku braku).
+* `POST /certificates` – dodanie nowego certyfikatu (kod 201 lub kod 400 przy błędzie walidacji).
+* `PUT /certificates/{id}` – modyfikacja certyfikatu (zapisuje zmianę w historii, kod 200 lub 404).
+* `DELETE /certificates/{id}` – usunięcie certyfikatu (zapisuje fakt usunięcia w historii, kod 200 lub 404).
+
+### 2. Historia zmian – Audit Log (`/history`)
+* `GET /history` – pełny rejestr wszystkich operacji (CREATED, UPDATED, DELETED) wraz z autorem, czasem i opisem zmian.
+* `GET /certificates/{id}/history` – historia zmian dotycząca wyłącznie wskazanego certyfikatu (kod 404 w przypadku braku rekordu).
+
+### 3. Wystawcy (`/issuers`)
+* `GET /issuers` – lista zarejestrowanych urzędów certyfikacji.
+* `POST /issuers` – dodanie nowego wystawcy.
+
+### 4. Diagnostyka (`/health`)
+* `GET /health` – sprawdzenie stanu aplikacji i łączności z PostgreSQL (zwraca kod 200 lub 503).
+
+---
+
+## Format danych JSON i kody błędów
+
+### Przykładowy payload tworzenia certyfikatu (`POST /certificates`):
 ```json
 {
   "domain": "twojadomena.pl",
   "valid_until": "2027-06-30",
-  "status": "valid"
+  "issuer_id": 1
 }
 ```
 
-**Odpowiedź sukcesu (`201 Created`):**
-Zwraca utworzony obiekt z przypisanym nowym ID:
-```json
-{
-  "id": 4,
-  "domain": "twojadomena.pl",
-  "valid_until": "2027-06-30",
-  "status": "valid"
-}
-```
-
----
-
-### 3. Komunikaty operacyjne i status
-
-#### Usunięcie certyfikatu (`DELETE /certificates/{id}`)
-Odpowiedź sukcesu (`200 OK`):
-```json
-{
-  "message": "Certyfikat o ID 1 został pomyślnie usunięty"
-}
-```
-
-#### Sprawdzenie stanu usługi (`GET /health`)
-Odpowiedź sukcesu (`200 OK`):
-```json
-{
-  "status": "healthy",
-  "database": "connected"
-}
-```
-
----
-
-### 4. Formaty błędów (Error JSON)
-
-#### Błąd walidacji wejściowej (`400 Bad Request`)
-Zwracany, gdy przesłane dane nie spełniają reguł walidacji Pydantic (np. za krótka domena, nieprawidłowy format daty lub nieobsługiwany status):
+### Przykładowa odpowiedź błędu walidacji (`400 Bad Request`):
 ```json
 {
   "detail": "Błąd walidacji danych wejściowych",
@@ -103,37 +104,26 @@ Zwracany, gdy przesłane dane nie spełniają reguł walidacji Pydantic (np. za 
     {
       "type": "string_too_short",
       "loc": ["body", "domain"],
-      "msg": "String should have at least 3 characters",
-      "input": "a",
-      "ctx": {
-        "min_length": 3
-      }
+      "msg": "String should have at least 3 characters"
     }
   ]
 }
 ```
 
-#### Błąd braku rekordu (`404 Not Found`)
-Zwracany, gdy certyfikat o żądanym ID nie istnieje w bazie:
+### Przykładowa odpowiedź braku zasobu (`404 Not Found`):
 ```json
 {
   "detail": "Certyfikat o podanym ID nie istnieje"
 }
 ```
 
-#### Błąd bazy danych (`503 Service Unavailable`)
-```json
-{
-  "detail": "Database connection failed: ..."
-}
-```
-
 ---
 
-# pomoc ai w zrozumieniu biblioteki fastapi oraz utworzeniu środowiska venv
+## Wykorzystanie narzędzi AI
 
-# pomoc ai w napisaniu skryptu w js oraz zbudowania podstawy wizualnej strony w css
-
-# pomoc ai w polaczeniu backendu z baza (psycopg2.extras)
-
-#pomoc ai w generowaniu handlera walidacji
+Zgodnie z polityką projektu:
+* Narzędzia AI zostały wykorzystane jako wsparcie przy:
+  * konfiguracji środowiska venv oraz struktury FastAPI,
+  * przygotowaniu bazy pod wygląd strony w CSS oraz skryptu JavaScript (SPA),
+  * konfiguracji handlera błędów walidacji Pydantic (zamiana kodu 422 na 400),
+  * przygotowaniu zestawu testów automatycznych w pytest.
