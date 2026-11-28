@@ -4,7 +4,7 @@ services:
     restart: unless-stopped
     ports: ["8000:8000"]
     environment:
-      - DATABASE_URL=postgresql://certuser:${POSTGRES_PASSWORD}@db:5432/certificates
+      - DATABASE_URL=postgresql://certuser:${POSTGRES_PASSWORD:-certpass123}@db:5432/certificates
     depends_on:
       db:
         condition: service_healthy
@@ -14,6 +14,8 @@ services:
       timeout: 3s
       retries: 3
       start_period: 5s
+    networks:
+      - app_network
 
   frontend:
     build: ./frontend
@@ -22,13 +24,15 @@ services:
     depends_on:
       backend:
         condition: service_healthy
+    networks:
+      - app_network
 
   db:
     image: postgres:16-alpine
     restart: unless-stopped
     environment:
       - POSTGRES_USER=certuser
-      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:?brak pliku .env}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-certpass123}
       - POSTGRES_DB=certificates
     healthcheck:
       test: [ "CMD", "pg_isready", "-U", "certuser", "-d", "certificates" ]
@@ -36,6 +40,13 @@ services:
     volumes:
       - db_data:/var/lib/postgresql/data
       - ./init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    networks:
+      - app_network
+
+networks:
+  app_network:
+    driver: bridge
+
 
 volumes:
   db_data:
