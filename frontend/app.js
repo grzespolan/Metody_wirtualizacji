@@ -77,6 +77,7 @@ function loadCertificates() {
                     <td>${item.valid_until}</td>
                     <td><span class="badge ${badgeClass}">${statusText}</span></td>
                     <td class="actions-cell">
+                        <button class="btn-history" onclick="viewCertificateHistory(${item.id}, '${item.domain}')">Historia</button>
                         <button class="btn-edit" onclick="openEditCertificate(${item.id})">Edytuj</button>
                         <button class="btn-delete" onclick="handleDeleteCertificate(${item.id})">Usuń</button>
                     </td>
@@ -118,8 +119,70 @@ function loadIssuers() {
         .catch(err => setStatus('Błąd pobierania wystawców: ' + err.message, true));
 }
 
-// --- POBIERANIE HISTORII ZMIAN (API) ---
+// POBIERANIE HISTORII DLA POJEDYNCZEGO REKORDU (API) 
+function viewCertificateHistory(certId, domain) {
+    // 1. Przełączamy widok na ekran historii
+    document.querySelectorAll('.view').forEach(v => v.classList.remove('active'));
+    document.querySelectorAll('.nav-btn').forEach(b => b.classList.remove('active'));
+    document.getElementById('view-history').classList.add('active');
+    document.getElementById('navHistory').classList.add('active');
+    window.location.hash = `history-${certId}`;
+
+    // 2. Aktualizujemy nagłówek i pokazujemy przycisk powrotu do pełnej listy
+    const titleEl = document.getElementById('historyTitle');
+    const resetBtn = document.getElementById('btnResetHistoryFilter');
+    if (titleEl) titleEl.textContent = `Historia zmian certyfikatu #${certId} (${domain})`;
+    if (resetBtn) resetBtn.style.display = 'inline-block';
+
+    // 3. Wywołujemy nowy dedykowany endpoint backendu dla tego konkretnego rekordu
+    fetch(`/api/certificates/${certId}/history`)
+        .then(res => {
+            if (!res.ok) throw new Error('Błąd HTTP ' + res.status);
+            return res.json();
+        })
+        .then(data => {
+            setStatus(`Pobrano ${data.length} wpis(ów) historii dla certyfikatu #${certId}`);
+            renderHistoryRows(data);
+        })
+        .catch(err => setStatus('Błąd pobierania historii certyfikatu: ' + err.message, true));
+}
+
+// Funkcja pomocnicza renderująca wiersze tabeli historii
+function renderHistoryRows(data) {
+    const tbody = document.getElementById('historyList');
+    tbody.innerHTML = '';
+
+    if (data.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="5" style="text-align:center; color:#94a3b8;">Brak zarejestrowanych zmian dla tego certyfikatu.</td></tr>';
+        return;
+    }
+
+    data.forEach(item => {
+        const tr = document.createElement('tr');
+        const dateFormatted = item.changed_at ? item.changed_at.replace('T', ' ').substring(0, 19) : '-';
+
+        let actionBadge = 'badge-valid';
+        if (item.action === 'UPDATED') actionBadge = 'badge-updated';
+        if (item.action === 'DELETED') actionBadge = 'badge-expired';
+
+        tr.innerHTML = `
+            <td style="white-space: nowrap; color: #94a3b8;">${dateFormatted}</td>
+            <td><span class="badge ${actionBadge}">${item.action}</span></td>
+            <td><strong>${item.domain}</strong></td>
+            <td>${item.changed_by}</td>
+            <td style="color: #cbd5e1; font-size: 0.9rem;">${item.details || '-'}</td>
+        `;
+        tbody.appendChild(tr);
+    });
+}
+
+// POBIERANIE HISTORII ZMIAN (API)
 function loadHistory() {
+    const titleEl = document.getElementById('historyTitle');
+    const resetBtn = document.getElementById('btnResetHistoryFilter');
+    if (titleEl) titleEl.textContent = 'Historia zmian (Audit Log)';
+    if (resetBtn) resetBtn.style.display = 'none';
+
     fetch('/api/history')
         .then(res => {
             if (!res.ok) throw new Error('Błąd HTTP ' + res.status);
@@ -127,31 +190,7 @@ function loadHistory() {
         })
         .then(data => {
             setStatus('Pomyślnie pobrano ' + data.length + ' wpis(ów) z historii zmian');
-            const tbody = document.getElementById('historyList');
-            tbody.innerHTML = '';
-
-            if (data.length === 0) {
-                tbody.innerHTML = '<tr><td colspan="5" style="text-align:center; color:#94a3b8;">Brak zarejestrowanych zmian w historii.</td></tr>';
-                return;
-            }
-
-            data.forEach(item => {
-                const tr = document.createElement('tr');
-                const dateFormatted = item.changed_at ? item.changed_at.replace('T', ' ').substring(0, 19) : '-';
-
-                let actionBadge = 'badge-valid';
-                if (item.action === 'UPDATED') actionBadge = 'badge-updated';
-                if (item.action === 'DELETED') actionBadge = 'badge-expired';
-
-                tr.innerHTML = `
-                    <td style="white-space: nowrap; color: #94a3b8;">${dateFormatted}</td>
-                    <td><span class="badge ${actionBadge}">${item.action}</span></td>
-                    <td><strong>${item.domain}</strong></td>
-                    <td>${item.changed_by}</td>
-                    <td style="color: #cbd5e1; font-size: 0.9rem;">${item.details || '-'}</td>
-                `;
-                tbody.appendChild(tr);
-            });
+            renderHistoryRows(data);
         })
         .catch(err => setStatus('Błąd pobierania historii: ' + err.message, true));
 }

@@ -98,7 +98,8 @@
                         </div>
                     </div>
                     <p style="color: #94a3b8; font-size: 0.85rem; margin-top: -0.25rem; margin-bottom: 1rem;">
-                        ℹ️ <em>Status ważności (ważny / wkrótce wygasa za &lt; 7 dni / wygasł) wylicza się automatycznie na podstawie daty.</em>
+                        ℹ️ <em>Status ważności (ważny / wkrótce wygasa za &lt; 7 dni / wygasł) wylicza się automatycznie
+                            na podstawie daty.</em>
                     </p>
                     <button type="submit" class="btn-submit">Dodaj certyfikat</button>
                 </form>
@@ -142,8 +143,15 @@
 
         <!-- ================= EKRAN 3: HISTORIA ZMIAN ================= -->
         <main id="view-history" class="view">
-            <h2>Historia zmian (Audit Log)</h2>
-            <p style="color: #94a3b8; font-size: 0.9rem;">
+            <div
+                style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.5rem;">
+                <h2 id="historyTitle" style="margin: 0;">Historia zmian (Audit Log)</h2>
+                <button id="btnResetHistoryFilter" class="btn-cancel"
+                    style="display: none; padding: 5px 12px; font-size: 0.85rem;" onclick="loadHistory()">
+                    ⬅️ Pokaż całą historię
+                </button>
+            </div>
+            <p id="historySubtitle" style="color: #94a3b8; font-size: 0.9rem; margin-top: 0.5rem;">
                 Rejestr operacji dodania, modyfikacji i usunięcia rekordów z tabeli <code>certificate_history</code>.
             </p>
             <table id="historyTable">

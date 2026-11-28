@@ -24,18 +24,22 @@ async def validation_exception_handler(request: Request, exc: RequestValidationE
 
 class IssuerCreate(BaseModel):
     name: str = Field(min_length=2, max_length=100, examples=["Let's Encrypt"])
-    website: str | None = Field(default=None, max_length=255, examples=["https://letsencrypt.org"])
+    website: str | None = Field(default=None, max_length=255, examples=[
+                                "https://letsencrypt.org"])
 
 
 class CertificateCreate(BaseModel):
-    domain: str = Field(min_length=3, max_length=255, examples=["mojadomena.pl"])
+    domain: str = Field(min_length=3, max_length=255,
+                        examples=["mojadomena.pl"])
     valid_until: date = Field(examples=["2026-12-31"])
-    status: str | None = Field(default=None, pattern="^(valid|warning|expired)$", examples=["valid"])
+    status: str | None = Field(
+        default=None, pattern="^(valid|warning|expired)$", examples=["valid"])
     issuer_id: int | None = Field(default=None, examples=[1])
 
 
 class CertificateUpdate(BaseModel):
-    domain: str | None = Field(default=None, min_length=3, max_length=255, examples=["nowadomena.pl"])
+    domain: str | None = Field(
+        default=None, min_length=3, max_length=255, examples=["nowadomena.pl"])
     valid_until: date | None = Field(default=None, examples=["2027-05-01"])
     issuer_id: int | None = Field(default=None, examples=[2])
 
@@ -244,7 +248,8 @@ def create_certificate(cert_data: CertificateCreate, x_user: str = Header(defaul
                     VALUES (%s, %s, %s, %s)
                     RETURNING id, domain, valid_until, status, issuer_id;
                     """,
-                    [cert_data.domain, cert_data.valid_until, auto_status, cert_data.issuer_id]
+                    [cert_data.domain, cert_data.valid_until,
+                        auto_status, cert_data.issuer_id]
                 )
                 new_cert = cur.fetchone()
 
@@ -297,7 +302,8 @@ def update_certificate(certificate_id: int, cert_data: CertificateUpdate, x_user
 
     with get_db_connection() as conn:
         with conn.cursor() as cur:
-            cur.execute("SELECT id, domain, valid_until, issuer_id FROM certificates WHERE id = %s;", [certificate_id])
+            cur.execute("SELECT id, domain, valid_until, issuer_id FROM certificates WHERE id = %s;", [
+                        certificate_id])
             existing = cur.fetchone()
 
             if existing is None:
@@ -306,20 +312,26 @@ def update_certificate(certificate_id: int, cert_data: CertificateUpdate, x_user
                     detail="Certyfikat o podanym ID nie istnieje"
                 )
 
-            new_domain = cert_data.domain if cert_data.domain is not None else existing["domain"]
-            new_valid_until = cert_data.valid_until if cert_data.valid_until is not None else existing["valid_until"]
-            new_issuer_id = cert_data.issuer_id if "issuer_id" in cert_data.model_fields_set else existing["issuer_id"]
+            new_domain = cert_data.domain if cert_data.domain is not None else existing[
+                "domain"]
+            new_valid_until = cert_data.valid_until if cert_data.valid_until is not None else existing[
+                "valid_until"]
+            new_issuer_id = cert_data.issuer_id if "issuer_id" in cert_data.model_fields_set else existing[
+                "issuer_id"]
             new_status = calculate_status(new_valid_until)
 
             changes = []
             if new_domain != existing["domain"]:
                 changes.append(f"domena: {existing['domain']} -> {new_domain}")
             if new_valid_until != existing["valid_until"]:
-                changes.append(f"data: {existing['valid_until']} -> {new_valid_until}")
+                changes.append(
+                    f"data: {existing['valid_until']} -> {new_valid_until}")
             if new_issuer_id != existing["issuer_id"]:
-                changes.append(f"issuer_id: {existing['issuer_id']} -> {new_issuer_id}")
+                changes.append(
+                    f"issuer_id: {existing['issuer_id']} -> {new_issuer_id}")
 
-            details_text = "Zmieniono (" + ", ".join(changes) + ")" if changes else "Zaktualizowano rekord bez zmiany pól"
+            details_text = "Zmieniono (" + ", ".join(changes) + \
+                ")" if changes else "Zaktualizowano rekord bez zmiany pól"
 
             try:
                 cur.execute(
@@ -328,10 +340,12 @@ def update_certificate(certificate_id: int, cert_data: CertificateUpdate, x_user
                     SET domain = %s, valid_until = %s, status = %s, issuer_id = %s
                     WHERE id = %s;
                     """,
-                    [new_domain, new_valid_until, new_status, new_issuer_id, certificate_id]
+                    [new_domain, new_valid_until, new_status,
+                        new_issuer_id, certificate_id]
                 )
 
-                log_history(cur, certificate_id, new_domain, "UPDATED", author, details_text)
+                log_history(cur, certificate_id, new_domain,
+                            "UPDATED", author, details_text)
                 conn.commit()
 
                 cur.execute("""
@@ -409,6 +423,34 @@ def get_history():
                 ORDER BY changed_at DESC, id DESC;
             """)
             return cur.fetchall()
+
+# Wyciaganie pojedynczego certyfikatu po id
+
+
+@app.get("/certificates/{certificate_id}/history")
+def get_certificate_history(certificate_id: int):
+    with get_db_connection() as conn:
+        with conn.cursor() as cur:
+            # 1. Pobieramy wpisy z historii powiązane z tym konkretnym certyfikatem
+            cur.execute("""
+                SELECT id, certificate_id, domain, action, changed_by, details, changed_at
+                FROM certificate_history
+                WHERE certificate_id = %s
+                ORDER BY changed_at DESC, id DESC;
+            """, [certificate_id])
+            history = cur.fetchall()
+
+            # 2. Jeśli nie ma wpisów w historii, upewniamy się, czy certyfikat w ogóle istnieje
+            if not history:
+                cur.execute("SELECT id FROM certificates WHERE id = %s;", [
+                            certificate_id])
+                if cur.fetchone() is None:
+                    raise HTTPException(
+                        status_code=404,
+                        detail="Certyfikat o podanym ID nie istnieje"
+                    )
+
+            return history
 
 
 # --- Healthcheck ---
