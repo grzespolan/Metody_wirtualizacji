@@ -32,7 +32,7 @@ Projekt oparty jest na architekturze trójwarstwowej, uruchamianej w kontenerach
 
 ## Jak uruchomić projekt
 
-Projekt jest przygotowany do uruchomienia bezpośrednio po sklonowaniu repozytorium (z czystego klonu, bez ręcznych kroków).
+Projekt jest przygotowany do uruchomienia bezpośrednio po sklonowaniu repozytorium (z czystego klonu, bez ręcznych kroków). Domyślne dane połączenia do bazy są ustawione w `docker-compose.yml` i można je opcjonalnie nadpisać własnym plikiem `.env` na wzór `.env.example`.
 
 ```bash
 docker compose up --build -d
@@ -52,12 +52,13 @@ docker compose down
 
 ## Jak uruchomić testy
 
-Testy automatyczne napisane są w frameworku `pytest` i testują działające API backendu.
+Testy automatyczne napisane są w frameworku `pytest` i testują działające API backendu (wymagają uruchomionych kontenerów poleceniem `docker compose up -d`).
 
-Uruchomienie wszystkich testów jedną komendą:
+Instalacja zależności i uruchomienie wszystkich testów jedną komendą:
 ```bash
-pytest -v
+pip install -r backend/requirements.txt && pytest -v
 ```
+*(Jeśli zależności są już zainstalowane, wystarczy samo `pytest -v`. Opcjonalnie można wskazać inny adres API zmienną środowiskową `API_URL`, domyślnie `http://localhost:8000`)*.
 
 ---
 
@@ -69,7 +70,7 @@ Wymiana danych odbywa się w formacie JSON (`application/json`). Opcjonalny nag�
 * `GET /certificates` – lista wszystkich certyfikatów z wyliczonym statusem i dniami do wygaśnięcia.
 * `GET /certificates/{id}` – szczegóły jednego certyfikatu (kod 404 w przypadku braku).
 * `POST /certificates` – dodanie nowego certyfikatu (kod 201 lub kod 400 przy błędzie walidacji).
-* `PUT /certificates/{id}` – modyfikacja certyfikatu (zapisuje zmianę w historii, kod 200 lub 404).
+* `PUT /certificates/{id}` – modyfikacja certyfikatu (zapisuje zmianę w historii, kod 200, 400 przy błędzie walidacji lub 404).
 * `DELETE /certificates/{id}` – usunięcie certyfikatu (zapisuje fakt usunięcia w historii, kod 200 lub 404).
 
 ### 2. Historia zmian – Audit Log (`/history`)
@@ -78,7 +79,7 @@ Wymiana danych odbywa się w formacie JSON (`application/json`). Opcjonalny nag�
 
 ### 3. Wystawcy (`/issuers`)
 * `GET /issuers` – lista zarejestrowanych urzędów certyfikacji.
-* `POST /issuers` – dodanie nowego wystawcy.
+* `POST /issuers` – dodanie nowego wystawcy (kod 201 lub kod 400 przy błędzie walidacji).
 
 ### 4. Diagnostyka (`/health`)
 * `GET /health` – sprawdzenie stanu aplikacji i łączności z PostgreSQL (zwraca kod 200 lub 503).
@@ -87,12 +88,75 @@ Wymiana danych odbywa się w formacie JSON (`application/json`). Opcjonalny nag�
 
 ## Format danych JSON i kody błędów
 
+### Przykładowa odpowiedź dla certyfikatu (`GET /certificates` / `GET /certificates/{id}`):
+```json
+{
+  "id": 1,
+  "domain": "example.com",
+  "valid_until": "2027-06-02",
+  "status": "valid",
+  "days_left": 180,
+  "issuer_id": 1,
+  "issuer_name": "Let's Encrypt"
+}
+```
+
 ### Przykładowy payload tworzenia certyfikatu (`POST /certificates`):
 ```json
 {
   "domain": "twojadomena.pl",
   "valid_until": "2027-06-30",
   "issuer_id": 1
+}
+```
+
+### Przykładowy payload edycji certyfikatu (`PUT /certificates/{id}`):
+```json
+{
+  "domain": "nowadomena.pl",
+  "valid_until": "2027-05-01",
+  "issuer_id": 2
+}
+```
+
+### Przykładowa odpowiedź usunięcia certyfikatu (`DELETE /certificates/{id}`):
+```json
+{
+  "message": "Certyfikat o ID 1 został pomyślnie usunięty"
+}
+```
+
+### Przykładowa odpowiedź historii zmian (`GET /certificates/{id}/history` / `GET /history`):
+```json
+[
+  {
+    "id": 2,
+    "certificate_id": 1,
+    "domain": "nowadomena.pl",
+    "action": "UPDATED",
+    "changed_by": "admin",
+    "details": "Zmieniono (domena: example.com -> nowadomena.pl)",
+    "changed_at": "2026-12-04T10:15:30.123456"
+  }
+]
+```
+
+### Przykładowa odpowiedź listy wystawców (`GET /issuers`):
+```json
+[
+  {
+    "id": 1,
+    "name": "Let's Encrypt",
+    "website": "https://letsencrypt.org"
+  }
+]
+```
+
+### Przykładowa odpowiedź diagnostyki (`GET /health`):
+```json
+{
+  "status": "healthy",
+  "database": "connected"
 }
 ```
 
@@ -126,4 +190,4 @@ Zgodnie z polityką projektu:
   * konfiguracji środowiska venv oraz struktury FastAPI,
   * przygotowaniu bazy pod wygląd strony w CSS oraz skryptu JavaScript (SPA),
   * konfiguracji handlera błędów walidacji Pydantic (zamiana kodu 422 na 400),
-  * przygotowaniu zestawu testów automatycznych w pytest.
+  * przygotowaniu i rozbudowie zestawu testów automatycznych w pytest (w tym przypadków błędów i historii zmian) oraz ujednoliceniu kodowania `requirements.txt`.
