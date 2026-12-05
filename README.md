@@ -81,8 +81,9 @@ Wymiana danych odbywa się w formacie JSON (`application/json`). Opcjonalny nag�
 * `GET /issuers` – lista zarejestrowanych urzędów certyfikacji.
 * `POST /issuers` – dodanie nowego wystawcy (kod 201 lub kod 400 przy błędzie walidacji).
 
-### 4. Diagnostyka (`/health`)
+### 4. Diagnostyka (`/health`, `/metrics`)
 * `GET /health` – sprawdzenie stanu aplikacji i łączności z PostgreSQL (zwraca kod 200 lub 503).
+* `GET /metrics` – metryki aplikacji i zapytań HTTP w formacie Prometheusa.
 
 ---
 
@@ -183,6 +184,32 @@ Wymiana danych odbywa się w formacie JSON (`application/json`). Opcjonalny nag�
 
 ---
 
+## Moduły bonusowe
+
+### 1. Monitoring: Prometheus + Grafana
+* Backend wystawia metryki HTTP na endpoincie `/metrics` za pomocą `prometheus-fastapi-instrumentator`.
+* Prometheus (`prometheus.yml`) pobiera metryki co 5 sekund (`http://localhost:9090/targets`).
+* Grafana uruchamia się z automatycznym provisioningiem (`grafana/provisioning/`), podpiętym źródłem danych Prometheus oraz gotowym dashboardem **TLS Monitor - Backend Metrics** (4 panele: statusy HTTP, ruch req/s, czas odpowiedzi, zużycie RAM) pod adresem [http://localhost:3000](http://localhost:3000) (login/hasło: `admin` / `admin`).
+
+### 2. Implementacja w Kubernetes
+Manifesty znajdują się w katalogu `k8s/` (zawierają `Secret`, `PersistentVolumeClaim`, `Deployment` z `initContainers` oraz sondami `/health`, a także `Service` typu `ClusterIP` dla bazy i `NodePort` dla aplikacji).
+
+Uruchomienie w lokalnym klastrze (np. Docker Desktop Kubernetes):
+```bash
+docker build -t tls-backend:latest ./backend
+docker build -t tls-frontend:latest ./frontend
+kubectl apply -f k8s/
+```
+
+Sprawdzenie stanu i udostępnienie aplikacji na hosta:
+```bash
+kubectl get pods,svc,pvc
+kubectl port-forward svc/frontend 30080:80
+```
+*(Opcjonalnie dla samego API backendu: `kubectl port-forward svc/backend 30800:8000`)*.
+
+---
+
 ## Wykorzystanie narzędzi AI
 
 Zgodnie z polityką projektu:
@@ -190,4 +217,5 @@ Zgodnie z polityką projektu:
   * konfiguracji środowiska venv oraz struktury FastAPI,
   * przygotowaniu bazy pod wygląd strony w CSS oraz skryptu JavaScript (SPA),
   * konfiguracji handlera błędów walidacji Pydantic (zamiana kodu 422 na 400),
-  * przygotowaniu i rozbudowie zestawu testów automatycznych w pytest (w tym przypadków błędów i historii zmian) oraz ujednoliceniu kodowania `requirements.txt`.
+  * przygotowaniu i rozbudowie zestawu testów automatycznych w pytest (w tym przypadków błędów i historii zmian) oraz ujednoliceniu kodowania `requirements.txt`,
+  * konfiguracji monitoringu (Prometheus + provisioning dashboardu w Grafanie) oraz przygotowaniu manifestów Kubernetes w folderze `k8s/`.
