@@ -1,13 +1,17 @@
-from fastapi import FastAPI, HTTPException, status, Request, Header
-from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
 import os
-import psycopg2
-from psycopg2.extras import RealDictCursor
-from pydantic import BaseModel, Field
 from datetime import date
 
+import psycopg2
+from fastapi import FastAPI, Header, HTTPException, Request, status
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+from prometheus_fastapi_instrumentator import Instrumentator
+from psycopg2.extras import RealDictCursor
+from pydantic import BaseModel, Field
+
 app = FastAPI()
+# zbieranie metryk http i wystawienie /metrics dla prometheusa
+Instrumentator().instrument(app).expose(app)
 
 
 # Obsługa błędu 400 dla błędów walidacji

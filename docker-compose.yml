@@ -43,6 +43,38 @@ services:
     networks:
       - app_network
 
+  prometheus:
+    image: prom/prometheus:latest
+    restart: unless-stopped
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    depends_on:
+      backend:
+        condition: service_healthy
+    networks:
+      - app_network
+
+      # http://localhost:8000/metrics
+      # http://localhost:9090/targets
+      # http://localhost:3000
+
+  grafana:   # login,haslo: admin,admin
+    image: grafana/grafana:latest
+    restart: unless-stopped
+    ports: ["3000:3000"]
+    environment:
+      - GF_SECURITY_ADMIN_USER=admin
+      - GF_SECURITY_ADMIN_PASSWORD=admin
+    volumes:
+      - grafana_data:/var/lib/grafana
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+    depends_on:
+      - prometheus
+    networks:
+      - app_network
+
 networks:
   app_network:
     driver: bridge
@@ -50,3 +82,4 @@ networks:
 
 volumes:
   db_data:
+  grafana_data:
