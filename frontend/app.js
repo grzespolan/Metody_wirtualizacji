@@ -83,6 +83,12 @@ function handleRegister(event) {
     const username = document.getElementById('regUsername').value.trim();
     const password = document.getElementById('regPassword').value;
 
+    const passwordRegex = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d).{8,}$/;
+    if (!passwordRegex.test(password)) {
+        setStatus('Hasło musi mieć min. 8 znaków, w tym wielką literę, małą literę i cyfrę.', true, true);
+        return;
+    }
+
     fetch('/api/auth/register', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -91,7 +97,8 @@ function handleRegister(event) {
         .then(async res => {
             const data = await res.json();
             if (!res.ok) {
-                throw new Error(data.detail || 'Błąd rejestracji');
+                const msg = (data.errors && data.errors[0]?.msg) || data.detail || 'Błąd rejestracji';
+                throw new Error(msg);
             }
             return data;
         })

@@ -3,7 +3,7 @@ import requests
 
 BASE_URL = os.getenv("API_URL", "http://localhost:8000")
 ADMIN_USER = os.getenv("TEST_ADMIN_USER", "admin")
-ADMIN_PASSWORD = os.getenv("TEST_ADMIN_PASSWORD", "admin123")
+ADMIN_PASSWORD = os.getenv("TEST_ADMIN_PASSWORD", "Admin123")
 
 
 def get_auth_headers(extra: dict | None = None) -> dict:
@@ -42,6 +42,16 @@ def test_login_success_and_wrong_password():
         json={"username": ADMIN_USER, "password": "zle-haslo"}
     )
     assert res_bad.status_code == 401
+
+
+# walidacja sily hasla przy rejestracji
+def test_register_weak_password():
+    for weak_pw in ["krotkie", "brakduzej1", "BRAKMALEJ1", "BrakCyfry"]:
+        res = requests.post(
+            f"{BASE_URL}/auth/register",
+            json={"username": "nowyuser", "password": weak_pw}
+        )
+        assert res.status_code == 400
 
 
 # tryb read-only: bez tokena modyfikacje i historia musza zwracac 401

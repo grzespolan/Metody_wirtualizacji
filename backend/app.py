@@ -12,7 +12,7 @@ from fastapi.responses import JSONResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from prometheus_fastapi_instrumentator import Instrumentator
 from psycopg2.extras import RealDictCursor
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 app = FastAPI()
 # zbieranie metryk http i wystawienie /metrics dla prometheusa
@@ -31,9 +31,25 @@ async def validation_exception_handler(request: Request, exc: RequestValidationE
     )
 
 
-class UserAuth(BaseModel):
+class UserLogin(BaseModel):
     username: str = Field(min_length=3, max_length=100, examples=["admin"])
-    password: str = Field(min_length=4, max_length=100, examples=["admin123"])
+    password: str = Field(min_length=4, max_length=100, examples=["Admin123"])
+
+
+class UserRegister(BaseModel):
+    username: str = Field(min_length=3, max_length=100, examples=["piotr"])
+    password: str = Field(min_length=8, max_length=100, examples=["Haslo123"])
+
+    @field_validator("password")
+    @classmethod
+    def validate_password_strength(cls, v: str) -> str:
+        if not any(c.isupper() for c in v):
+            raise ValueError("Hasło musi zawierać co najmniej jedną wielką literę")
+        if not any(c.islower() for c in v):
+            raise ValueError("Hasło musi zawierać co najmniej jedną małą literę")
+        if not any(c.isdigit() for c in v):
+            raise ValueError("Hasło musi zawierać co najmniej jedną cyfrę")
+        return v
 
 
 class IssuerCreate(BaseModel):
@@ -224,12 +240,12 @@ def init_db():
                 );
             """)
 
-            # Konto startowe admin / admin123 jeśli tabela users jest pusta
+            # Konto startowe admin / Admin123 jeśli tabela users jest pusta
             cur.execute("SELECT COUNT(*) FROM users;")
             if cur.fetchone()["count"] == 0:
                 cur.execute(
                     "INSERT INTO users (username, password_hash) VALUES (%s, %s);",
-                    ["admin", hash_password("admin123")]
+                    ["admin", hash_password("Admin123")]
                 )
 
             # Dane startowe dla issuers
@@ -267,7 +283,7 @@ def init_db():
 # --- Endpointy autoryzacji (logowanie i rejestracja) ---
 
 @app.post("/auth/register", status_code=status.HTTP_201_CREATED)
-def register_user(user_data: UserAuth):
+def register_user(user_data: UserRegister):
     username = user_data.username.strip()
     pw_hash = hash_password(user_data.password)
 
@@ -289,7 +305,7 @@ def register_user(user_data: UserAuth):
 
 
 @app.post("/auth/login")
-def login_user(user_data: UserAuth):
+def login_user(user_data: UserLogin):
     username = user_data.username.strip()
 
     with get_db_connection() as conn:
