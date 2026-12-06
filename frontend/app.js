@@ -199,7 +199,7 @@ function loadCertificates() {
 
                 if (item.status === 'warning') {
                     badgeClass = 'badge-warning';
-                    statusText = item.days_left === 0 ? 'Wygasa dzisiaj!' : `Wygasa za ${item.days_left} dni.`;
+                    statusText = item.days_left === 0 ? 'Wygasa dzisiaj!' : `Wygasa za ${item.days_left} dni`;
                 } else if (item.status === 'expired') {
                     badgeClass = 'badge-expired';
                     const daysAgo = Math.abs(item.days_left);
