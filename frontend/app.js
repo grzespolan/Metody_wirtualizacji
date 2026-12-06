@@ -14,12 +14,6 @@ function isLoggedIn() {
     return Boolean(getAuthToken());
 }
 
-function getOperatorName() {
-    const input = document.getElementById('operatorName');
-    const name = input ? input.value.trim() : '';
-    return name || 'admin';
-}
-
 function getAuthHeaders(includeJson = false) {
     const headers = {};
     if (includeJson) {
@@ -29,7 +23,6 @@ function getAuthHeaders(includeJson = false) {
     if (token) {
         headers['Authorization'] = `Bearer ${token}`;
     }
-    headers['X-User'] = getOperatorName();
     return headers;
 }
 
@@ -346,7 +339,7 @@ function handleAddCertificate(event) {
             return data;
         })
         .then(() => {
-            setStatus(`Pomyślnie dodano nowy certyfikat (operator: ${getOperatorName()})!`);
+            setStatus(`Pomyślnie dodano nowy certyfikat (${getAuthUsername()})!`);
             document.getElementById('addCertForm').reset();
             loadCertificates();
         })
@@ -406,7 +399,7 @@ function handleUpdateCertificate(event) {
             return data;
         })
         .then(() => {
-            setStatus(`Zaktualizowano certyfikat ID ${id} (operator: ${getOperatorName()})!`);
+            setStatus(`Zaktualizowano certyfikat ID ${id} (${getAuthUsername()})!`);
             cancelEditCertificate();
             loadCertificates();
         })
@@ -437,7 +430,7 @@ function handleDeleteCertificate(id) {
             return data;
         })
         .then(data => {
-            setStatus(`${data.message} (operator: ${getOperatorName()})`);
+            setStatus(`${data.message} (${getAuthUsername()})`);
             loadCertificates();
         })
         .catch(err => {
@@ -482,19 +475,8 @@ function handleAddIssuer(event) {
         });
 }
 
-// Inicjalizacja widoku na podstawie adresu hash oraz zapamiętanie operatora
+// Inicjalizacja widoku na podstawie adresu hash
 window.addEventListener('DOMContentLoaded', () => {
-    const operatorInput = document.getElementById('operatorName');
-    const savedOp = localStorage.getItem('tls_operator_name');
-    if (savedOp && operatorInput) {
-        operatorInput.value = savedOp;
-    }
-    if (operatorInput) {
-        operatorInput.addEventListener('input', () => {
-            localStorage.setItem('tls_operator_name', operatorInput.value.trim() || 'admin');
-        });
-    }
-
     updateAuthUI();
 
     if (window.location.hash === '#issuers') {

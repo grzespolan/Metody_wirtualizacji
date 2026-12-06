@@ -6,7 +6,7 @@ import bcrypt
 import jwt
 import psycopg2
 import redis
-from fastapi import Depends, FastAPI, Header, HTTPException, Request, Response, status
+from fastapi import Depends, FastAPI, HTTPException, Request, Response, status
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
@@ -417,11 +417,10 @@ def get_certificate(certificate_id: int):
 @app.post("/certificates", status_code=status.HTTP_201_CREATED)
 def create_certificate(
     cert_data: CertificateCreate,
-    x_user: str = Header(default="admin", alias="X-User"),
     current_user: dict = Depends(get_current_user)
 ):
     auto_status = cert_data.status or calculate_status(cert_data.valid_until)
-    author = x_user.strip() or "admin"
+    author = current_user["username"]
 
     with get_db_connection() as conn:
         with conn.cursor() as cur:
@@ -485,10 +484,9 @@ def create_certificate(
 def update_certificate(
     certificate_id: int,
     cert_data: CertificateUpdate,
-    x_user: str = Header(default="admin", alias="X-User"),
     current_user: dict = Depends(get_current_user)
 ):
-    author = x_user.strip() or "admin"
+    author = current_user["username"]
 
     with get_db_connection() as conn:
         with conn.cursor() as cur:
@@ -573,10 +571,9 @@ def update_certificate(
 @app.delete("/certificates/{certificate_id}")
 def delete_certificate(
     certificate_id: int,
-    x_user: str = Header(default="admin", alias="X-User"),
     current_user: dict = Depends(get_current_user)
 ):
-    author = x_user.strip() or "admin"
+    author = current_user["username"]
 
     with get_db_connection() as conn:
         with conn.cursor() as cur:

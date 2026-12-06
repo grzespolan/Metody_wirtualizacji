@@ -103,28 +103,6 @@ header {
     gap: 1.5rem;
 }
 
-.operator-box {
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
-    background: #0f172a;
-    padding: 0.4rem 0.75rem;
-    border-radius: 8px;
-    border: 1px solid #334155;
-}
-
-.operator-box label {
-    font-size: 0.85rem;
-    color: #94a3b8;
-    white-space: nowrap;
-}
-
-.operator-box input {
-    padding: 0.3rem 0.5rem;
-    font-size: 0.9rem;
-    width: 140px;
-}
-
 h1 {
     margin: 0;
     color: #38bdf8;

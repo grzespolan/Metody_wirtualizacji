@@ -268,53 +268,53 @@ def test_get_certificate_history_not_found():
     assert res.status_code == 404
 
 
-# test zmiany od klienta - sprawdzamy czy dodanie, edycja i usuniecie tworza wpisy w historii
+# test zmiany od klienta - sprawdzamy czy dodanie, edycja i usuniecie tworza wpisy w historii dla zalogowanego usera
 def test_history_logging_on_changes():
-    user = "tester_qa"
+    headers = get_auth_headers()
 
     # 1. tworzymy nowy certyfikat specjalnie pod ten test
     new_cert = requests.post(
         f"{BASE_URL}/certificates",
         json={"domain": "startowa-do-historii.pl", "valid_until": "2027-05-01"},
-        headers=get_auth_headers({"X-User": "tworca"})
+        headers=headers
     ).json()
     cert_id = new_cert["id"]
 
-    # 2. zmieniamy domene i wysylamy usera w naglowku
+    # 2. zmieniamy domene jako zalogowany uzytkownik
     res_update = requests.put(
         f"{BASE_URL}/certificates/{cert_id}",
         json={"domain": "nowa-nazwa-audyt.pl"},
-        headers=get_auth_headers({"X-User": user})
+        headers=headers
     )
     assert res_update.status_code == 200
 
     # 3. pobieramy historie tego jednego rekordu
     res_hist = requests.get(
         f"{BASE_URL}/certificates/{cert_id}/history",
-        headers=get_auth_headers()
+        headers=headers
     )
     assert res_hist.status_code == 200
     entries = res_hist.json()
 
-    # najnowszy wpis musi byc z naszej edycji, a starszy z utworzenia
+    # najnowszy wpis musi byc z naszej edycji, a autorem musi byc zalogowany uzytkownik z tokena JWT
     assert len(entries) >= 2
     ostatni = entries[0]
     assert ostatni["action"] == "UPDATED"
-    assert ostatni["changed_by"] == user
+    assert ostatni["changed_by"] == ADMIN_USER
     assert "nowa-nazwa-audyt.pl" in ostatni["domain"]
 
     # 4. usuwamy certyfikat i sprawdzamy wpis DELETED w ogolnym audit logu
     res_del = requests.delete(
         f"{BASE_URL}/certificates/{cert_id}",
-        headers=get_auth_headers({"X-User": "kasownik"})
+        headers=headers
     )
     assert res_del.status_code == 200
 
-    all_history = requests.get(f"{BASE_URL}/history", headers=get_auth_headers()).json()
+    all_history = requests.get(f"{BASE_URL}/history", headers=headers).json()
     deleted_entries = [
         h for h in all_history
         if h["action"] == "DELETED"
-        and h["changed_by"] == "kasownik"
+        and h["changed_by"] == ADMIN_USER
         and h["domain"] == "nowa-nazwa-audyt.pl"
     ]
     assert len(deleted_entries) >= 1
