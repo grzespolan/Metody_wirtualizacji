@@ -16,3 +16,4 @@ psycopg2-binary
 pytest
 requests
 prometheus-fastapi-instrumentator
+redis

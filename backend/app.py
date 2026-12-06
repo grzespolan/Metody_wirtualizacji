@@ -1,8 +1,10 @@
+import json
 import os
 from datetime import date
 
 import psycopg2
-from fastapi import FastAPI, Header, HTTPException, Request, status
+import redis
+from fastapi import FastAPI, Header, HTTPException, Request, Response, status
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from prometheus_fastapi_instrumentator import Instrumentator
@@ -52,6 +54,36 @@ DATABASE_URL = os.getenv(
     "DATABASE_URL",
     "postgresql://certuser:certpass123@db:5432/certificates"
 )
+REDIS_URL = os.getenv("REDIS_URL", "redis://redis:6379/0")
+CACHE_TTL_SECONDS = 60
+
+redis_client = redis.from_url(REDIS_URL, decode_responses=True, socket_connect_timeout=1)
+
+
+def get_cached_json(key: str):
+    """Pobiera dane JSON z cache Redis (z bezpiecznym fallbackiem przy awarii Redisa)."""
+    try:
+        cached = redis_client.get(key)
+        return json.loads(cached) if cached is not None else None
+    except redis.RedisError:
+        return None
+
+
+def set_cached_json(key: str, value, ttl: int = CACHE_TTL_SECONDS):
+    """Zapisuje dane w cache Redis z określonym czasem życia (TTL)."""
+    try:
+        redis_client.setex(key, ttl, json.dumps(value, default=str))
+    except redis.RedisError:
+        pass
+
+
+def invalidate_cache(*keys: str):
+    """Usuwa wskazane klucze z cache Redis po modyfikacji danych."""
+    try:
+        if keys:
+            redis_client.delete(*keys)
+    except redis.RedisError:
+        pass
 
 
 def get_db_connection():
@@ -158,11 +190,19 @@ def init_db():
 # --- Endpointy dla wystawców (issuers) ---
 
 @app.get("/issuers")
-def get_issuers():
+def get_issuers(response: Response):
+    cached = get_cached_json("issuers:list")
+    if cached is not None:
+        response.headers["X-Cache"] = "HIT"
+        return cached
+
     with get_db_connection() as conn:
         with conn.cursor() as cur:
             cur.execute("SELECT id, name, website FROM issuers ORDER BY id;")
-            return cur.fetchall()
+            rows = cur.fetchall()
+            set_cached_json("issuers:list", rows)
+            response.headers["X-Cache"] = "MISS"
+            return rows
 
 
 @app.post("/issuers", status_code=status.HTTP_201_CREATED)
@@ -179,13 +219,19 @@ def create_issuer(issuer_data: IssuerCreate):
             )
             new_issuer = cur.fetchone()
             conn.commit()
+            invalidate_cache("issuers:list", "certificates:list")
             return new_issuer
 
 
 # --- Endpointy dla certyfikatów (certificates) ---
 
 @app.get("/certificates")
-def get_certificates():
+def get_certificates(response: Response):
+    cached = get_cached_json("certificates:list")
+    if cached is not None:
+        response.headers["X-Cache"] = "HIT"
+        return cached
+
     with get_db_connection() as conn:
         with conn.cursor() as cur:
             cur.execute("""
@@ -205,7 +251,10 @@ def get_certificates():
                 LEFT JOIN issuers i ON c.issuer_id = i.id
                 ORDER BY c.id;
             """)
-            return cur.fetchall()
+            rows = cur.fetchall()
+            set_cached_json("certificates:list", rows)
+            response.headers["X-Cache"] = "MISS"
+            return rows
 
 
 @app.get("/certificates/{certificate_id}")
@@ -268,6 +317,7 @@ def create_certificate(cert_data: CertificateCreate, x_user: str = Header(defaul
                 )
 
                 conn.commit()
+                invalidate_cache("certificates:list")
 
                 cur.execute("""
                     SELECT 
@@ -351,6 +401,7 @@ def update_certificate(certificate_id: int, cert_data: CertificateUpdate, x_user
                 log_history(cur, certificate_id, new_domain,
                             "UPDATED", author, details_text)
                 conn.commit()
+                invalidate_cache("certificates:list")
 
                 cur.execute("""
                     SELECT 
@@ -412,6 +463,7 @@ def delete_certificate(certificate_id: int, x_user: str = Header(default="admin"
             )
 
             conn.commit()
+            invalidate_cache("certificates:list")
             return {"message": f"Certyfikat o ID {certificate_id} został pomyślnie usunięty"}
 
 
@@ -465,7 +517,12 @@ def health_check():
         with get_db_connection() as conn:
             with conn.cursor() as cur:
                 cur.execute("SELECT 1;")
-        return {"status": "healthy", "database": "connected"}
+        redis_status = "connected"
+        try:
+            redis_client.ping()
+        except redis.RedisError:
+            redis_status = "unavailable"
+        return {"status": "healthy", "database": "connected", "redis": redis_status}
     except Exception as e:
         raise HTTPException(
             status_code=503,
