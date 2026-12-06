@@ -219,6 +219,16 @@ Backend wykorzystuje **Redis** (`redis:7-alpine`) do cachowania często odpytywa
 
 ---
 
+## Autoryzacja i logowanie (JWT + bcrypt)
+
+Aplikacja posiada system kont użytkowników w tabeli `users` (hasła hashowane przez `bcrypt`) oraz autoryzację opartą o tokeny **JWT (`HS256`)** z kluczem `JWT_SECRET` w pliku `.env`:
+* **Niezalogowany użytkownik**: może przeglądać listy certyfikatów i wystawców (`GET /certificates`, `GET /issuers`).
+* **Zalogowany użytkownik**: po zalogowaniu (`POST /auth/login`) lub rejestracji (`POST /auth/register`) odblokowuje dodawanie, edycję, usuwanie rekordów oraz podgląd historii zmian (`GET /history`).
+* **Integracja z historią zmian**: autor każdej zmiany (`changed_by` w `certificate_history`) jest pobierany bezpośrednio z podpisanego tokena JWT zalogowanego użytkownika.
+* Domyślne konto startowe: `admin` / `admin123`.
+
+---
+
 ## Wykorzystanie narzędzi AI
 
 Zgodnie z polityką projektu:
@@ -228,4 +238,5 @@ Zgodnie z polityką projektu:
   * konfiguracji handlera błędów walidacji Pydantic (zamiana kodu 422 na 400),
   * przygotowaniu i rozbudowie zestawu testów automatycznych w pytest (w tym przypadków błędów i historii zmian) oraz ujednoliceniu kodowania `requirements.txt`,
   * konfiguracji monitoringu (Prometheus + provisioning dashboardu w Grafanie) oraz przygotowaniu manifestów Kubernetes w folderze `k8s/`,
-  * integracji warstwy cache z użyciem Redis (`X-Cache: HIT/MISS` i inwalidacja przy zapisie).
+  * integracji warstwy cache z użyciem Redis (`X-Cache: HIT/MISS` i inwalidacja przy zapisie),
+  * implementacji logowania JWT (`PyJWT`, `bcrypt`), trybu podglądu dla niezalogowanych oraz powiązaniu zalogowanego użytkownika z historią zmian.

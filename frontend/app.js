@@ -72,10 +72,10 @@ function handleLogin(event) {
             localStorage.setItem('tls_username', data.username);
             document.getElementById('loginForm').reset();
             updateAuthUI();
-            setStatus(`Zalogowano pomyślnie jako ${data.username}. Pełny dostęp odblokowany!`);
             switchView('certificates');
+            setStatus(`Zalogowano pomyślnie jako ${data.username}. Pełny dostęp odblokowany!`);
         })
-        .catch(err => setStatus('Błąd logowania: ' + err.message, true));
+        .catch(err => setStatus('Błąd logowania: ' + err.message, true, true));
 }
 
 function handleRegister(event) {
@@ -97,9 +97,10 @@ function handleRegister(event) {
         })
         .then(data => {
             document.getElementById('registerForm').reset();
-            setStatus(`Konto "${data.username}" zostało utworzone! Możesz się teraz zalogować.`);
+            switchView('login');
+            setStatus(`Konto "${data.username}" zostało utworzone! Możesz się teraz zalogować.`, false, true);
         })
-        .catch(err => setStatus('Błąd rejestracji: ' + err.message, true));
+        .catch(err => setStatus('Błąd rejestracji: ' + err.message, true, true));
 }
 
 function handleLogout(expired = false) {
@@ -121,6 +122,11 @@ function switchView(viewName) {
     document.querySelectorAll('.view').forEach(v => v.classList.remove('active'));
     document.querySelectorAll('.nav-btn').forEach(b => b.classList.remove('active'));
 
+    const statusEl = document.getElementById('statusMessage');
+    if (statusEl) {
+        statusEl.style.display = (viewName === 'login' || viewName === 'register') ? 'none' : '';
+    }
+
     if (viewName === 'issuers') {
         document.getElementById('view-issuers').classList.add('active');
         document.getElementById('navIssuers').classList.add('active');
@@ -139,6 +145,9 @@ function switchView(viewName) {
     } else if (viewName === 'login') {
         document.getElementById('view-login').classList.add('active');
         window.location.hash = 'login';
+    } else if (viewName === 'register') {
+        document.getElementById('view-register').classList.add('active');
+        window.location.hash = 'register';
     } else {
         document.getElementById('view-certificates').classList.add('active');
         document.getElementById('navCertificates').classList.add('active');
@@ -148,10 +157,13 @@ function switchView(viewName) {
     }
 }
 
-function setStatus(text, isError = false) {
+function setStatus(text, isError = false, forceShow = false) {
     const el = document.getElementById('statusMessage');
     el.textContent = text;
     el.style.color = isError ? '#f87171' : '#4ade80';
+    if (forceShow) {
+        el.style.display = '';
+    }
 }
 
 // --- POBIERANIE CERTYFIKATÓW (API - publiczne, Read-Only) ---
@@ -485,6 +497,8 @@ window.addEventListener('DOMContentLoaded', () => {
         switchView('history');
     } else if (window.location.hash === '#login') {
         switchView('login');
+    } else if (window.location.hash === '#register') {
+        switchView('register');
     } else {
         switchView('certificates');
     }

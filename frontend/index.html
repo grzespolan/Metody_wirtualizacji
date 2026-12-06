@@ -167,9 +167,9 @@
             </table>
         </main>
 
-        <!-- ================= EKRAN LOGOWANIA / REJESTRACJI ================= -->
+        <!-- ================= EKRAN LOGOWANIA ================= -->
         <main id="view-login" class="view">
-            <div class="auth-grid">
+            <div class="auth-single">
                 <div class="card-form">
                     <h3>Logowanie</h3>
                     <form id="loginForm" onsubmit="handleLogin(event)">
@@ -184,10 +184,18 @@
                         <p style="color: #94a3b8; font-size: 0.85rem; margin-bottom: 1rem;">
                             Konto startowe: <code>admin</code> / <code>admin123</code>
                         </p>
-                        <button type="submit" class="btn-submit">Zaloguj się</button>
+                        <button type="submit" class="btn-submit" style="width: 100%;">Zaloguj się</button>
                     </form>
+                    <p class="auth-switch">
+                        Nie masz konta? <a href="#register" onclick="switchView('register'); return false;">Rejestracja nowego konta</a>
+                    </p>
                 </div>
+            </div>
+        </main>
 
+        <!-- ================= EKRAN REJESTRACJI ================= -->
+        <main id="view-register" class="view">
+            <div class="auth-single">
                 <div class="card-form">
                     <h3>Rejestracja nowego konta</h3>
                     <form id="registerForm" onsubmit="handleRegister(event)">
@@ -199,8 +207,11 @@
                             <label for="regPassword">Hasło (min. 4 znaki)</label>
                             <input type="password" id="regPassword" required minlength="4" placeholder="••••••••">
                         </div>
-                        <button type="submit" class="btn-edit" style="padding: 0.65rem 1.25rem; font-size: 0.95rem;">Utwórz konto</button>
+                        <button type="submit" class="btn-edit" style="width: 100%; padding: 0.65rem 1.25rem; font-size: 0.95rem;">Utwórz konto</button>
                     </form>
+                    <p class="auth-switch">
+                        Masz już konto? <a href="#login" onclick="switchView('login'); return false;">Zaloguj się</a>
+                    </p>
                 </div>
             </div>
         </main>

@@ -97,10 +97,27 @@ header {
     font-weight: 600;
 }
 
-.auth-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
-    gap: 1.5rem;
+.auth-single {
+    max-width: 440px;
+    margin: 0 auto;
+}
+
+.auth-switch {
+    margin-top: 1.25rem;
+    margin-bottom: 0;
+    text-align: center;
+    font-size: 0.9rem;
+    color: #94a3b8;
+}
+
+.auth-switch a {
+    color: #38bdf8;
+    font-weight: 600;
+    text-decoration: none;
+}
+
+.auth-switch a:hover {
+    text-decoration: underline;
 }
 
 h1 {
