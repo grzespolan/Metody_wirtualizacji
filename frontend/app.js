@@ -59,15 +59,15 @@ function loadCertificates() {
             data.forEach(item => {
                 const tr = document.createElement('tr');
                 let badgeClass = 'badge-valid';
-                let statusText = `✅ Ważny (${item.days_left} dni)`;
+                let statusText = `Ważny (${item.days_left} dni)`;
 
                 if (item.status === 'warning') {
                     badgeClass = 'badge-warning';
-                    statusText = item.days_left === 0 ? '⚠️ Wkrótce wygasa (dzisiaj!)' : `⚠️ Wkrótce wygasa (za ${item.days_left} dni)`;
+                    statusText = item.days_left === 0 ? 'Wygasa dzisiaj!' : `Wygasa za ${item.days_left} dni.`;
                 } else if (item.status === 'expired') {
                     badgeClass = 'badge-expired';
                     const daysAgo = Math.abs(item.days_left);
-                    statusText = `❌ Wygasł (${daysAgo} ${daysAgo === 1 ? 'dzień' : 'dni'} temu)`;
+                    statusText = `Wygasł (${daysAgo} ${daysAgo === 1 ? 'dzień' : 'dni'} temu)`;
                 }
 
                 tr.innerHTML = `
