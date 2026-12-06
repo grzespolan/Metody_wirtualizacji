@@ -25,6 +25,14 @@ CREATE TABLE IF NOT EXISTS certificate_history (
     changed_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
+-- 4. Tabela użytkowników (logowanie)
+CREATE TABLE IF NOT EXISTS users (
+    id SERIAL PRIMARY KEY,
+    username VARCHAR(100) UNIQUE NOT NULL,
+    password_hash VARCHAR(255) NOT NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
 -- Dane startowe
 INSERT INTO issuers (name, website) VALUES
     ('Let''s Encrypt', 'https://letsencrypt.org'),

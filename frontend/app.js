@@ -1,11 +1,126 @@
 // Przechowywanie listy certyfikatów do edycji
 let currentCertificates = [];
 
-// --- POBIERANIE AKTYWNEGO OPERATORA (KTO WYKONUJE ZMIANĘ) ---
+// --- AUTORYZACJA (JWT / TRYB READ-ONLY) ---
+function getAuthToken() {
+    return localStorage.getItem('tls_access_token');
+}
+
+function getAuthUsername() {
+    return localStorage.getItem('tls_username');
+}
+
+function isLoggedIn() {
+    return Boolean(getAuthToken());
+}
+
 function getOperatorName() {
     const input = document.getElementById('operatorName');
     const name = input ? input.value.trim() : '';
     return name || 'admin';
+}
+
+function getAuthHeaders(includeJson = false) {
+    const headers = {};
+    if (includeJson) {
+        headers['Content-Type'] = 'application/json';
+    }
+    const token = getAuthToken();
+    if (token) {
+        headers['Authorization'] = `Bearer ${token}`;
+    }
+    headers['X-User'] = getOperatorName();
+    return headers;
+}
+
+function updateAuthUI() {
+    const logged = isLoggedIn();
+    const statusLabel = document.getElementById('authStatusLabel');
+    const loginOpenBtn = document.getElementById('loginOpenBtn');
+
+    document.querySelectorAll('.auth-only').forEach(el => {
+        el.style.display = logged ? '' : 'none';
+    });
+    document.querySelectorAll('.guest-only').forEach(el => {
+        el.style.display = logged ? 'none' : '';
+    });
+
+    if (logged) {
+        statusLabel.textContent = `Zalogowany: ${getAuthUsername()}`;
+        statusLabel.className = 'logged-badge';
+        statusLabel.style.display = '';
+        loginOpenBtn.style.display = 'none';
+    } else {
+        statusLabel.textContent = '';
+        statusLabel.style.display = 'none';
+        loginOpenBtn.style.display = '';
+    }
+}
+
+function handleLogin(event) {
+    event.preventDefault();
+    const username = document.getElementById('loginUsername').value.trim();
+    const password = document.getElementById('loginPassword').value;
+
+    fetch('/api/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username, password })
+    })
+        .then(async res => {
+            const data = await res.json();
+            if (!res.ok) {
+                throw new Error(data.detail || 'Błąd logowania');
+            }
+            return data;
+        })
+        .then(data => {
+            localStorage.setItem('tls_access_token', data.access_token);
+            localStorage.setItem('tls_username', data.username);
+            document.getElementById('loginForm').reset();
+            updateAuthUI();
+            setStatus(`Zalogowano pomyślnie jako ${data.username}. Pełny dostęp odblokowany!`);
+            switchView('certificates');
+        })
+        .catch(err => setStatus('Błąd logowania: ' + err.message, true));
+}
+
+function handleRegister(event) {
+    event.preventDefault();
+    const username = document.getElementById('regUsername').value.trim();
+    const password = document.getElementById('regPassword').value;
+
+    fetch('/api/auth/register', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username, password })
+    })
+        .then(async res => {
+            const data = await res.json();
+            if (!res.ok) {
+                throw new Error(data.detail || 'Błąd rejestracji');
+            }
+            return data;
+        })
+        .then(data => {
+            document.getElementById('registerForm').reset();
+            setStatus(`Konto "${data.username}" zostało utworzone! Możesz się teraz zalogować.`);
+        })
+        .catch(err => setStatus('Błąd rejestracji: ' + err.message, true));
+}
+
+function handleLogout(expired = false) {
+    localStorage.removeItem('tls_access_token');
+    localStorage.removeItem('tls_username');
+    cancelEditCertificate();
+    updateAuthUI();
+    if (expired) {
+        setStatus('Sesja wygasła – zaloguj się ponownie.', true);
+        switchView('login');
+    } else {
+        setStatus('Wylogowano.');
+        switchView('certificates');
+    }
 }
 
 // --- PRZEŁĄCZANIE EKRANÓW (WIDOKÓW) ---
@@ -19,10 +134,18 @@ function switchView(viewName) {
         window.location.hash = 'issuers';
         loadIssuers();
     } else if (viewName === 'history') {
+        if (!isLoggedIn()) {
+            switchView('login');
+            setStatus('Historia zmian wymaga zalogowania.', true);
+            return;
+        }
         document.getElementById('view-history').classList.add('active');
         document.getElementById('navHistory').classList.add('active');
         window.location.hash = 'history';
         loadHistory();
+    } else if (viewName === 'login') {
+        document.getElementById('view-login').classList.add('active');
+        window.location.hash = 'login';
     } else {
         document.getElementById('view-certificates').classList.add('active');
         document.getElementById('navCertificates').classList.add('active');
@@ -38,7 +161,7 @@ function setStatus(text, isError = false) {
     el.style.color = isError ? '#f87171' : '#4ade80';
 }
 
-// --- POBIERANIE CERTYFIKATÓW (API) ---
+// --- POBIERANIE CERTYFIKATÓW (API - publiczne, Read-Only) ---
 function loadCertificates() {
     fetch('/api/certificates')
         .then(res => {
@@ -47,12 +170,13 @@ function loadCertificates() {
         })
         .then(data => {
             currentCertificates = data;
+            const logged = isLoggedIn();
             setStatus('Pomyślnie pobrano ' + data.length + ' certyfikat(ów) z backendu (JSON)');
             const tbody = document.getElementById('certList');
             tbody.innerHTML = '';
 
             if (data.length === 0) {
-                tbody.innerHTML = '<tr><td colspan="6" style="text-align:center; color:#94a3b8;">Brak certyfikatów w bazie.</td></tr>';
+                tbody.innerHTML = `<tr><td colspan="${logged ? 6 : 5}" style="text-align:center; color:#94a3b8;">Brak certyfikatów w bazie.</td></tr>`;
                 return;
             }
 
@@ -70,17 +194,20 @@ function loadCertificates() {
                     statusText = `Wygasł (${daysAgo} ${daysAgo === 1 ? 'dzień' : 'dni'} temu)`;
                 }
 
+                const actionsHtml = logged
+                    ? `<td class="actions-cell">
+                           <button class="btn-edit" onclick="openEditCertificate(${item.id})">Edytuj</button>
+                           <button class="btn-delete" onclick="handleDeleteCertificate(${item.id})">Usuń</button>
+                       </td>`
+                    : '';
+
                 tr.innerHTML = `
                     <td>${item.id}</td>
                     <td><strong>${item.domain}</strong></td>
                     <td>${item.issuer_name || '<em style="color:#64748b;">Brak</em>'}</td>
                     <td>${item.valid_until}</td>
                     <td><span class="badge ${badgeClass}">${statusText}</span></td>
-                    <td class="actions-cell">
-                        <button class="btn-history" onclick="viewCertificateHistory(${item.id}, '${item.domain}')">Historia</button>
-                        <button class="btn-edit" onclick="openEditCertificate(${item.id})">Edytuj</button>
-                        <button class="btn-delete" onclick="handleDeleteCertificate(${item.id})">Usuń</button>
-                    </td>
+                    ${actionsHtml}
                 `;
                 tbody.appendChild(tr);
             });
@@ -88,7 +215,7 @@ function loadCertificates() {
         .catch(err => setStatus('Błąd pobierania certyfikatów: ' + err.message, true));
 }
 
-// --- POBIERANIE WYSTAWCÓW (API) ---
+// --- POBIERANIE WYSTAWCÓW (API - publiczne, Read-Only) ---
 function loadIssuers() {
     fetch('/api/issuers')
         .then(res => {
@@ -119,80 +246,52 @@ function loadIssuers() {
         .catch(err => setStatus('Błąd pobierania wystawców: ' + err.message, true));
 }
 
-// POBIERANIE HISTORII DLA POJEDYNCZEGO REKORDU (API) 
-function viewCertificateHistory(certId, domain) {
-    // 1. Przełączamy widok na ekran historii
-    document.querySelectorAll('.view').forEach(v => v.classList.remove('active'));
-    document.querySelectorAll('.nav-btn').forEach(b => b.classList.remove('active'));
-    document.getElementById('view-history').classList.add('active');
-    document.getElementById('navHistory').classList.add('active');
-    window.location.hash = `history-${certId}`;
-
-    // 2. Aktualizujemy nagłówek i pokazujemy przycisk powrotu do pełnej listy
-    const titleEl = document.getElementById('historyTitle');
-    const resetBtn = document.getElementById('btnResetHistoryFilter');
-    if (titleEl) titleEl.textContent = `Historia zmian certyfikatu #${certId} (${domain})`;
-    if (resetBtn) resetBtn.style.display = 'inline-block';
-
-    // 3. Wywołujemy nowy dedykowany endpoint backendu dla tego konkretnego rekordu
-    fetch(`/api/certificates/${certId}/history`)
-        .then(res => {
-            if (!res.ok) throw new Error('Błąd HTTP ' + res.status);
-            return res.json();
-        })
-        .then(data => {
-            setStatus(`Pobrano ${data.length} wpis(ów) historii dla certyfikatu #${certId}`);
-            renderHistoryRows(data);
-        })
-        .catch(err => setStatus('Błąd pobierania historii certyfikatu: ' + err.message, true));
-}
-
-// Funkcja pomocnicza renderująca wiersze tabeli historii
-function renderHistoryRows(data) {
-    const tbody = document.getElementById('historyList');
-    tbody.innerHTML = '';
-
-    if (data.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="5" style="text-align:center; color:#94a3b8;">Brak zarejestrowanych zmian dla tego certyfikatu.</td></tr>';
-        return;
-    }
-
-    data.forEach(item => {
-        const tr = document.createElement('tr');
-        const dateFormatted = item.changed_at ? item.changed_at.replace('T', ' ').substring(0, 19) : '-';
-
-        let actionBadge = 'badge-valid';
-        if (item.action === 'UPDATED') actionBadge = 'badge-updated';
-        if (item.action === 'DELETED') actionBadge = 'badge-expired';
-
-        tr.innerHTML = `
-            <td style="white-space: nowrap; color: #94a3b8;">${dateFormatted}</td>
-            <td><span class="badge ${actionBadge}">${item.action}</span></td>
-            <td><strong>${item.domain}</strong></td>
-            <td>${item.changed_by}</td>
-            <td style="color: #cbd5e1; font-size: 0.9rem;">${item.details || '-'}</td>
-        `;
-        tbody.appendChild(tr);
-    });
-}
-
-// POBIERANIE HISTORII ZMIAN (API)
+// --- POBIERANIE HISTORII ZMIAN (API - wymaga logowania) ---
 function loadHistory() {
-    const titleEl = document.getElementById('historyTitle');
-    const resetBtn = document.getElementById('btnResetHistoryFilter');
-    if (titleEl) titleEl.textContent = 'Historia zmian (Audit Log)';
-    if (resetBtn) resetBtn.style.display = 'none';
-
-    fetch('/api/history')
-        .then(res => {
+    fetch('/api/history', {
+        headers: getAuthHeaders(false)
+    })
+        .then(async res => {
+            if (res.status === 401) {
+                handleLogout(true);
+                throw new Error('Brak autoryzacji');
+            }
             if (!res.ok) throw new Error('Błąd HTTP ' + res.status);
             return res.json();
         })
         .then(data => {
             setStatus('Pomyślnie pobrano ' + data.length + ' wpis(ów) z historii zmian');
-            renderHistoryRows(data);
+            const tbody = document.getElementById('historyList');
+            tbody.innerHTML = '';
+
+            if (data.length === 0) {
+                tbody.innerHTML = '<tr><td colspan="5" style="text-align:center; color:#94a3b8;">Brak zarejestrowanych zmian w historii.</td></tr>';
+                return;
+            }
+
+            data.forEach(item => {
+                const tr = document.createElement('tr');
+                const dateFormatted = item.changed_at ? item.changed_at.replace('T', ' ').substring(0, 19) : '-';
+
+                let actionBadge = 'badge-valid';
+                if (item.action === 'UPDATED') actionBadge = 'badge-updated';
+                if (item.action === 'DELETED') actionBadge = 'badge-expired';
+
+                tr.innerHTML = `
+                    <td style="white-space: nowrap; color: #94a3b8;">${dateFormatted}</td>
+                    <td><span class="badge ${actionBadge}">${item.action}</span></td>
+                    <td><strong>${item.domain}</strong></td>
+                    <td>${item.changed_by}</td>
+                    <td style="color: #cbd5e1; font-size: 0.9rem;">${item.details || '-'}</td>
+                `;
+                tbody.appendChild(tr);
+            });
         })
-        .catch(err => setStatus('Błąd pobierania historii: ' + err.message, true));
+        .catch(err => {
+            if (err.message !== 'Brak autoryzacji') {
+                setStatus('Błąd pobierania historii: ' + err.message, true);
+            }
+        });
 }
 
 // --- POBIERANIE WYSTAWCÓW DO SELECT W FORMULARZACH ---
@@ -232,13 +331,14 @@ function handleAddCertificate(event) {
 
     fetch('/api/certificates', {
         method: 'POST',
-        headers: {
-            'Content-Type': 'application/json',
-            'X-User': getOperatorName()
-        },
+        headers: getAuthHeaders(true),
         body: JSON.stringify(payload)
     })
         .then(async res => {
+            if (res.status === 401) {
+                handleLogout(true);
+                throw new Error('Brak autoryzacji');
+            }
             const data = await res.json();
             if (!res.ok) {
                 throw new Error(data.detail || 'Błąd zapisu certyfikatu');
@@ -250,7 +350,9 @@ function handleAddCertificate(event) {
             document.getElementById('addCertForm').reset();
             loadCertificates();
         })
-        .catch(err => setStatus('Błąd: ' + err.message, true));
+        .catch(err => {
+            if (err.message !== 'Brak autoryzacji') setStatus('Błąd: ' + err.message, true);
+        });
 }
 
 // --- EDYCJA CERTYFIKATU (PUT /api/certificates/{id}) ---
@@ -289,13 +391,14 @@ function handleUpdateCertificate(event) {
 
     fetch(`/api/certificates/${id}`, {
         method: 'PUT',
-        headers: {
-            'Content-Type': 'application/json',
-            'X-User': getOperatorName()
-        },
+        headers: getAuthHeaders(true),
         body: JSON.stringify(payload)
     })
         .then(async res => {
+            if (res.status === 401) {
+                handleLogout(true);
+                throw new Error('Brak autoryzacji');
+            }
             const data = await res.json();
             if (!res.ok) {
                 throw new Error(data.detail || 'Błąd aktualizacji certyfikatu');
@@ -307,7 +410,9 @@ function handleUpdateCertificate(event) {
             cancelEditCertificate();
             loadCertificates();
         })
-        .catch(err => setStatus('Błąd edycji: ' + err.message, true));
+        .catch(err => {
+            if (err.message !== 'Brak autoryzacji') setStatus('Błąd edycji: ' + err.message, true);
+        });
 }
 
 // --- USUWANIE CERTYFIKATU (DELETE /api/certificates/{id}) ---
@@ -318,11 +423,13 @@ function handleDeleteCertificate(id) {
 
     fetch(`/api/certificates/${id}`, {
         method: 'DELETE',
-        headers: {
-            'X-User': getOperatorName()
-        }
+        headers: getAuthHeaders(false)
     })
         .then(async res => {
+            if (res.status === 401) {
+                handleLogout(true);
+                throw new Error('Brak autoryzacji');
+            }
             const data = await res.json();
             if (!res.ok) {
                 throw new Error(data.detail || 'Błąd usuwania');
@@ -333,7 +440,9 @@ function handleDeleteCertificate(id) {
             setStatus(`${data.message} (operator: ${getOperatorName()})`);
             loadCertificates();
         })
-        .catch(err => setStatus('Błąd usuwania: ' + err.message, true));
+        .catch(err => {
+            if (err.message !== 'Brak autoryzacji') setStatus('Błąd usuwania: ' + err.message, true);
+        });
 }
 
 // --- DODAWANIE WYSTAWCY (POST /api/issuers) ---
@@ -349,10 +458,14 @@ function handleAddIssuer(event) {
 
     fetch('/api/issuers', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: getAuthHeaders(true),
         body: JSON.stringify(payload)
     })
         .then(async res => {
+            if (res.status === 401) {
+                handleLogout(true);
+                throw new Error('Brak autoryzacji');
+            }
             const data = await res.json();
             if (!res.ok) {
                 throw new Error(data.detail || 'Błąd zapisu wystawcy');
@@ -364,7 +477,9 @@ function handleAddIssuer(event) {
             document.getElementById('addIssuerForm').reset();
             loadIssuers();
         })
-        .catch(err => setStatus('Błąd: ' + err.message, true));
+        .catch(err => {
+            if (err.message !== 'Brak autoryzacji') setStatus('Błąd: ' + err.message, true);
+        });
 }
 
 // Inicjalizacja widoku na podstawie adresu hash oraz zapamiętanie operatora
@@ -380,10 +495,14 @@ window.addEventListener('DOMContentLoaded', () => {
         });
     }
 
+    updateAuthUI();
+
     if (window.location.hash === '#issuers') {
         switchView('issuers');
     } else if (window.location.hash === '#history') {
         switchView('history');
+    } else if (window.location.hash === '#login') {
+        switchView('login');
     } else {
         switchView('certificates');
     }

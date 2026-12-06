@@ -17,3 +17,5 @@ pytest
 requests
 prometheus-fastapi-instrumentator
 redis
+PyJWT
+bcrypt

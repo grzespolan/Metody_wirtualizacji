@@ -1,12 +1,15 @@
 import json
 import os
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
 
+import bcrypt
+import jwt
 import psycopg2
 import redis
-from fastapi import FastAPI, Header, HTTPException, Request, Response, status
+from fastapi import Depends, FastAPI, Header, HTTPException, Request, Response, status
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from prometheus_fastapi_instrumentator import Instrumentator
 from psycopg2.extras import RealDictCursor
 from pydantic import BaseModel, Field
@@ -26,6 +29,11 @@ async def validation_exception_handler(request: Request, exc: RequestValidationE
             "errors": exc.errors()
         }
     )
+
+
+class UserAuth(BaseModel):
+    username: str = Field(min_length=3, max_length=100, examples=["admin"])
+    password: str = Field(min_length=4, max_length=100, examples=["admin123"])
 
 
 class IssuerCreate(BaseModel):
@@ -57,7 +65,58 @@ DATABASE_URL = os.getenv(
 REDIS_URL = os.getenv("REDIS_URL", "redis://redis:6379/0")
 CACHE_TTL_SECONDS = 60
 
+JWT_SECRET = os.getenv("JWT_SECRET", "dev-secret-change-me")
+JWT_ALGORITHM = "HS256"
+JWT_EXPIRE_MINUTES = 60
+security = HTTPBearer(auto_error=False)
+
 redis_client = redis.from_url(REDIS_URL, decode_responses=True, socket_connect_timeout=1)
+
+
+def hash_password(password: str) -> str:
+    """Generuje bezpieczny hash bcrypt dla hasła."""
+    return bcrypt.hashpw(password.encode("utf-8"), bcrypt.gensalt()).decode("utf-8")
+
+
+def verify_password(password: str, password_hash: str) -> bool:
+    """Weryfikuje hasło z zapisanym hashem bcrypt."""
+    return bcrypt.checkpw(password.encode("utf-8"), password_hash.encode("utf-8"))
+
+
+def create_access_token(username: str) -> str:
+    """Tworzy podpisany token JWT z czasem ważności."""
+    expire = datetime.now(timezone.utc) + timedelta(minutes=JWT_EXPIRE_MINUTES)
+    payload = {"sub": username, "exp": expire}
+    return jwt.encode(payload, JWT_SECRET, algorithm=JWT_ALGORITHM)
+
+
+def get_current_user(credentials: HTTPAuthorizationCredentials | None = Depends(security)) -> dict:
+    """Weryfikuje token JWT z nagłówka Authorization: Bearer <token>."""
+    if credentials is None or credentials.scheme.lower() != "bearer":
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Wymagane logowanie (brak tokena Bearer)",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    try:
+        payload = jwt.decode(credentials.credentials, JWT_SECRET, algorithms=[JWT_ALGORITHM])
+        username = payload.get("sub")
+        if not username:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Nieprawidłowy token",
+            )
+        return {"username": username}
+    except jwt.ExpiredSignatureError:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Sesja wygasła, zaloguj się ponownie",
+        )
+    except jwt.InvalidTokenError:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Nieprawidłowy token autoryzacji",
+        )
 
 
 def get_cached_json(key: str):
@@ -155,6 +214,24 @@ def init_db():
                 );
             """)
 
+            # 4. Tabela użytkowników (logowanie)
+            cur.execute("""
+                CREATE TABLE IF NOT EXISTS users (
+                    id SERIAL PRIMARY KEY,
+                    username VARCHAR(100) UNIQUE NOT NULL,
+                    password_hash VARCHAR(255) NOT NULL,
+                    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+                );
+            """)
+
+            # Konto startowe admin / admin123 jeśli tabela users jest pusta
+            cur.execute("SELECT COUNT(*) FROM users;")
+            if cur.fetchone()["count"] == 0:
+                cur.execute(
+                    "INSERT INTO users (username, password_hash) VALUES (%s, %s);",
+                    ["admin", hash_password("admin123")]
+                )
+
             # Dane startowe dla issuers
             cur.execute("SELECT COUNT(*) FROM issuers;")
             if cur.fetchone()["count"] == 0:
@@ -187,6 +264,56 @@ def init_db():
             conn.commit()
 
 
+# --- Endpointy autoryzacji (logowanie i rejestracja) ---
+
+@app.post("/auth/register", status_code=status.HTTP_201_CREATED)
+def register_user(user_data: UserAuth):
+    username = user_data.username.strip()
+    pw_hash = hash_password(user_data.password)
+
+    with get_db_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute("SELECT id FROM users WHERE username = %s;", [username])
+            if cur.fetchone() is not None:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="Użytkownik o takiej nazwie już istnieje"
+                )
+            cur.execute(
+                "INSERT INTO users (username, password_hash) VALUES (%s, %s) RETURNING id, username, created_at;",
+                [username, pw_hash]
+            )
+            new_user = cur.fetchone()
+            conn.commit()
+            return new_user
+
+
+@app.post("/auth/login")
+def login_user(user_data: UserAuth):
+    username = user_data.username.strip()
+
+    with get_db_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute("SELECT id, username, password_hash FROM users WHERE username = %s;", [username])
+            user = cur.fetchone()
+            if user is None or not verify_password(user_data.password, user["password_hash"]):
+                raise HTTPException(
+                    status_code=status.HTTP_401_UNAUTHORIZED,
+                    detail="Nieprawidłowy login lub hasło"
+                )
+            token = create_access_token(user["username"])
+            return {
+                "access_token": token,
+                "token_type": "bearer",
+                "username": user["username"]
+            }
+
+
+@app.get("/auth/me")
+def get_me(current_user: dict = Depends(get_current_user)):
+    return current_user
+
+
 # --- Endpointy dla wystawców (issuers) ---
 
 @app.get("/issuers")
@@ -206,7 +333,7 @@ def get_issuers(response: Response):
 
 
 @app.post("/issuers", status_code=status.HTTP_201_CREATED)
-def create_issuer(issuer_data: IssuerCreate):
+def create_issuer(issuer_data: IssuerCreate, current_user: dict = Depends(get_current_user)):
     with get_db_connection() as conn:
         with conn.cursor() as cur:
             cur.execute(
@@ -288,7 +415,11 @@ def get_certificate(certificate_id: int):
 
 
 @app.post("/certificates", status_code=status.HTTP_201_CREATED)
-def create_certificate(cert_data: CertificateCreate, x_user: str = Header(default="admin", alias="X-User")):
+def create_certificate(
+    cert_data: CertificateCreate,
+    x_user: str = Header(default="admin", alias="X-User"),
+    current_user: dict = Depends(get_current_user)
+):
     auto_status = cert_data.status or calculate_status(cert_data.valid_until)
     author = x_user.strip() or "admin"
 
@@ -351,7 +482,12 @@ def create_certificate(cert_data: CertificateCreate, x_user: str = Header(defaul
 
 
 @app.put("/certificates/{certificate_id}")
-def update_certificate(certificate_id: int, cert_data: CertificateUpdate, x_user: str = Header(default="admin", alias="X-User")):
+def update_certificate(
+    certificate_id: int,
+    cert_data: CertificateUpdate,
+    x_user: str = Header(default="admin", alias="X-User"),
+    current_user: dict = Depends(get_current_user)
+):
     author = x_user.strip() or "admin"
 
     with get_db_connection() as conn:
@@ -435,7 +571,11 @@ def update_certificate(certificate_id: int, cert_data: CertificateUpdate, x_user
 
 
 @app.delete("/certificates/{certificate_id}")
-def delete_certificate(certificate_id: int, x_user: str = Header(default="admin", alias="X-User")):
+def delete_certificate(
+    certificate_id: int,
+    x_user: str = Header(default="admin", alias="X-User"),
+    current_user: dict = Depends(get_current_user)
+):
     author = x_user.strip() or "admin"
 
     with get_db_connection() as conn:
@@ -470,7 +610,7 @@ def delete_certificate(certificate_id: int, x_user: str = Header(default="admin"
 # --- Endpoint historii zmian ---
 
 @app.get("/history")
-def get_history():
+def get_history(current_user: dict = Depends(get_current_user)):
     with get_db_connection() as conn:
         with conn.cursor() as cur:
             cur.execute("""
@@ -484,7 +624,7 @@ def get_history():
 
 
 @app.get("/certificates/{certificate_id}/history")
-def get_certificate_history(certificate_id: int):
+def get_certificate_history(certificate_id: int, current_user: dict = Depends(get_current_user)):
     with get_db_connection() as conn:
         with conn.cursor() as cur:
             # 1. Pobieramy wpisy z historii powiązane z tym konkretnym certyfikatem

@@ -210,6 +210,15 @@ kubectl port-forward svc/frontend 30080:80
 
 ---
 
+## Cache (Redis)
+
+Backend wykorzystuje **Redis** (`redis:7-alpine`) do cachowania często odpytywanych endpointów `GET /certificates` oraz `GET /issuers` (TTL 60 sekund).
+* Pierwsze zapytanie pobiera dane z PostgreSQL i zapisuje je w Redisie, zwracając nagłówek `X-Cache: MISS`.
+* Kolejne zapytania są obsługiwane bezpośrednio z pamięci Redisa, zwracając nagłówek `X-Cache: HIT`.
+* Każda modyfikacja danych (`POST`, `PUT`, `DELETE`) automatycznie unieważnia odpowiednie klucze w cache, gwarantując spójność danych.
+
+---
+
 ## Wykorzystanie narzędzi AI
 
 Zgodnie z polityką projektu:
@@ -218,4 +227,5 @@ Zgodnie z polityką projektu:
   * przygotowaniu bazy pod wygląd strony w CSS oraz skryptu JavaScript (SPA),
   * konfiguracji handlera błędów walidacji Pydantic (zamiana kodu 422 na 400),
   * przygotowaniu i rozbudowie zestawu testów automatycznych w pytest (w tym przypadków błędów i historii zmian) oraz ujednoliceniu kodowania `requirements.txt`,
-  * konfiguracji monitoringu (Prometheus + provisioning dashboardu w Grafanie) oraz przygotowaniu manifestów Kubernetes w folderze `k8s/`.
+  * konfiguracji monitoringu (Prometheus + provisioning dashboardu w Grafanie) oraz przygotowaniu manifestów Kubernetes w folderze `k8s/`,
+  * integracji warstwy cache z użyciem Redis (`X-Cache: HIT/MISS` i inwalidacja przy zapisie).

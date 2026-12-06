@@ -13,9 +13,20 @@
         <header>
             <div class="header-top">
                 <h1>Monitor Certyfikatów TLS</h1>
-                <div class="operator-box">
-                    <label for="operatorName">Operator (Kto):</label>
-                    <input type="text" id="operatorName" value="admin" placeholder="Twoje imię...">
+                <div class="header-controls">
+                    <div class="operator-box auth-only" style="display: none;">
+                        <label for="operatorName">Operator (Kto):</label>
+                        <input type="text" id="operatorName" value="admin" placeholder="Twoje imię...">
+                    </div>
+                    <div id="authBox" class="auth-box">
+                        <span id="authStatusLabel" class="logged-badge" style="display: none;"></span>
+                        <button id="loginOpenBtn" class="nav-btn btn-login-nav" onclick="switchView('login')">
+                            Zaloguj się
+                        </button>
+                        <button id="logoutBtn" class="btn-cancel auth-only" style="display: none;" onclick="handleLogout()">
+                            Wyloguj
+                        </button>
+                    </div>
                 </div>
             </div>
             <nav>
@@ -25,7 +36,7 @@
                 <button id="navIssuers" class="nav-btn" onclick="switchView('issuers')">
                     Ekran 2: Wystawcy
                 </button>
-                <button id="navHistory" class="nav-btn" onclick="switchView('history')">
+                <button id="navHistory" class="nav-btn auth-only" style="display: none;" onclick="switchView('history')">
                     Ekran 3: Historia zmian
                 </button>
             </nav>
@@ -44,7 +55,7 @@
                         <th>Wystawca</th>
                         <th>Ważny do</th>
                         <th>Ważność (Status)</th>
-                        <th>Akcje</th>
+                        <th class="auth-only" style="display: none;">Akcje</th>
                     </tr>
                 </thead>
                 <tbody id="certList"></tbody>
@@ -78,7 +89,7 @@
                 </form>
             </div>
 
-            <div class="card-form">
+            <div class="card-form auth-only" style="display: none;">
                 <h3>Dodaj nowy certyfikat</h3>
                 <form id="addCertForm" onsubmit="handleAddCertificate(event)">
                     <div class="form-grid">
@@ -98,8 +109,7 @@
                         </div>
                     </div>
                     <p style="color: #94a3b8; font-size: 0.85rem; margin-top: -0.25rem; margin-bottom: 1rem;">
-                        ℹ️ <em>Status ważności (ważny / wkrótce wygasa za &lt; 7 dni / wygasł) wylicza się automatycznie
-                            na podstawie daty.</em>
+                        ℹ️ <em>Status ważności (ważny / wkrótce wygasa za &lt; 7 dni / wygasł) wylicza się automatycznie na podstawie daty.</em>
                     </p>
                     <button type="submit" class="btn-submit">Dodaj certyfikat</button>
                 </form>
@@ -123,7 +133,7 @@
                 <tbody id="issuerList"></tbody>
             </table>
 
-            <div class="card-form">
+            <div class="card-form auth-only" style="display: none;">
                 <h3>Zarejestruj nowego wystawcę</h3>
                 <form id="addIssuerForm" onsubmit="handleAddIssuer(event)">
                     <div class="form-grid">
@@ -143,15 +153,8 @@
 
         <!-- ================= EKRAN 3: HISTORIA ZMIAN ================= -->
         <main id="view-history" class="view">
-            <div
-                style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.5rem;">
-                <h2 id="historyTitle" style="margin: 0;">Historia zmian (Audit Log)</h2>
-                <button id="btnResetHistoryFilter" class="btn-cancel"
-                    style="display: none; padding: 5px 12px; font-size: 0.85rem;" onclick="loadHistory()">
-                    ⬅️ Pokaż całą historię
-                </button>
-            </div>
-            <p id="historySubtitle" style="color: #94a3b8; font-size: 0.9rem; margin-top: 0.5rem;">
+            <h2>Historia zmian (Audit Log)</h2>
+            <p style="color: #94a3b8; font-size: 0.9rem;">
                 Rejestr operacji dodania, modyfikacji i usunięcia rekordów z tabeli <code>certificate_history</code>.
             </p>
             <table id="historyTable">
@@ -166,6 +169,44 @@
                 </thead>
                 <tbody id="historyList"></tbody>
             </table>
+        </main>
+
+        <!-- ================= EKRAN LOGOWANIA / REJESTRACJI ================= -->
+        <main id="view-login" class="view">
+            <div class="auth-grid">
+                <div class="card-form">
+                    <h3>Logowanie</h3>
+                    <form id="loginForm" onsubmit="handleLogin(event)">
+                        <div class="form-group" style="margin-bottom: 1rem;">
+                            <label for="loginUsername">Nazwa użytkownika</label>
+                            <input type="text" id="loginUsername" required minlength="3" placeholder="np. admin">
+                        </div>
+                        <div class="form-group" style="margin-bottom: 1rem;">
+                            <label for="loginPassword">Hasło</label>
+                            <input type="password" id="loginPassword" required minlength="4" placeholder="••••••••">
+                        </div>
+                        <p style="color: #94a3b8; font-size: 0.85rem; margin-bottom: 1rem;">
+                            Konto startowe: <code>admin</code> / <code>admin123</code>
+                        </p>
+                        <button type="submit" class="btn-submit">Zaloguj się</button>
+                    </form>
+                </div>
+
+                <div class="card-form">
+                    <h3>Rejestracja nowego konta</h3>
+                    <form id="registerForm" onsubmit="handleRegister(event)">
+                        <div class="form-group" style="margin-bottom: 1rem;">
+                            <label for="regUsername">Nowy login (min. 3 znaki)</label>
+                            <input type="text" id="regUsername" required minlength="3" placeholder="np. janek">
+                        </div>
+                        <div class="form-group" style="margin-bottom: 1rem;">
+                            <label for="regPassword">Hasło (min. 4 znaki)</label>
+                            <input type="password" id="regPassword" required minlength="4" placeholder="••••••••">
+                        </div>
+                        <button type="submit" class="btn-edit" style="padding: 0.65rem 1.25rem; font-size: 0.95rem;">Utwórz konto</button>
+                    </form>
+                </div>
+            </div>
         </main>
     </div>
 
