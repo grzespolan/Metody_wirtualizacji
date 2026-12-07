@@ -208,6 +208,7 @@ function loadCertificates() {
 
                 const actionsHtml = logged
                     ? `<td class="actions-cell">
+                           <button class="btn-history" onclick="openCertificateHistory(${item.id})">Historia</button>
                            <button class="btn-edit" onclick="openEditCertificate(${item.id})">Edytuj</button>
                            <button class="btn-delete" onclick="handleDeleteCertificate(${item.id})">Usuń</button>
                        </td>`
@@ -266,7 +267,39 @@ function loadIssuers() {
 }
 
 // --- POBIERANIE HISTORII ZMIAN (API - wymaga logowania) ---
+function renderHistoryTable(data, statusText) {
+    setStatus(statusText);
+    const tbody = document.getElementById('historyList');
+    tbody.innerHTML = '';
+
+    if (data.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="5" style="text-align:center; color:#94a3b8;">Brak zarejestrowanych zmian w historii.</td></tr>';
+        return;
+    }
+
+    data.forEach(item => {
+        const tr = document.createElement('tr');
+        const dateFormatted = item.changed_at ? item.changed_at.replace('T', ' ').substring(0, 19) : '-';
+
+        let actionBadge = 'badge-valid';
+        if (item.action === 'UPDATED') actionBadge = 'badge-updated';
+        if (item.action === 'DELETED') actionBadge = 'badge-expired';
+
+        tr.innerHTML = `
+            <td style="white-space: nowrap; color: #94a3b8;">${dateFormatted}</td>
+            <td><span class="badge ${actionBadge}">${item.action}</span></td>
+            <td><strong>${item.domain}</strong></td>
+            <td>${item.changed_by}</td>
+            <td style="color: #cbd5e1; font-size: 0.9rem;">${item.details || '-'}</td>
+        `;
+        tbody.appendChild(tr);
+    });
+}
+
 function loadHistory() {
+    document.getElementById('historyTitle').textContent = 'Historia zmian (Audit Log)';
+    document.getElementById('showAllHistoryBtn').style.display = 'none';
+
     fetch('/api/history', {
         headers: getAuthHeaders(false)
     })
@@ -278,37 +311,47 @@ function loadHistory() {
             if (!res.ok) throw new Error('Błąd HTTP ' + res.status);
             return res.json();
         })
-        .then(data => {
-            setStatus('Pomyślnie pobrano ' + data.length + ' wpis(ów) z historii zmian');
-            const tbody = document.getElementById('historyList');
-            tbody.innerHTML = '';
-
-            if (data.length === 0) {
-                tbody.innerHTML = '<tr><td colspan="5" style="text-align:center; color:#94a3b8;">Brak zarejestrowanych zmian w historii.</td></tr>';
-                return;
-            }
-
-            data.forEach(item => {
-                const tr = document.createElement('tr');
-                const dateFormatted = item.changed_at ? item.changed_at.replace('T', ' ').substring(0, 19) : '-';
-
-                let actionBadge = 'badge-valid';
-                if (item.action === 'UPDATED') actionBadge = 'badge-updated';
-                if (item.action === 'DELETED') actionBadge = 'badge-expired';
-
-                tr.innerHTML = `
-                    <td style="white-space: nowrap; color: #94a3b8;">${dateFormatted}</td>
-                    <td><span class="badge ${actionBadge}">${item.action}</span></td>
-                    <td><strong>${item.domain}</strong></td>
-                    <td>${item.changed_by}</td>
-                    <td style="color: #cbd5e1; font-size: 0.9rem;">${item.details || '-'}</td>
-                `;
-                tbody.appendChild(tr);
-            });
-        })
+        .then(data => renderHistoryTable(data, 'Pomyślnie pobrano ' + data.length + ' wpis(ów) z historii zmian'))
         .catch(err => {
             if (err.message !== 'Brak autoryzacji') {
                 setStatus('Błąd pobierania historii: ' + err.message, true);
+            }
+        });
+}
+
+function openCertificateHistory(id) {
+    if (!isLoggedIn()) {
+        switchView('login');
+        setStatus('Historia zmian wymaga zalogowania.', true);
+        return;
+    }
+
+    const cert = currentCertificates.find(c => c.id === id);
+    const label = cert ? `${cert.domain} (ID: ${id})` : `ID: ${id}`;
+
+    document.querySelectorAll('.view').forEach(v => v.classList.remove('active'));
+    document.querySelectorAll('.nav-btn').forEach(b => b.classList.remove('active'));
+    document.getElementById('view-history').classList.add('active');
+    document.getElementById('navHistory').classList.add('active');
+
+    document.getElementById('historyTitle').textContent = `Historia zmian: ${label}`;
+    document.getElementById('showAllHistoryBtn').style.display = '';
+
+    fetch(`/api/certificates/${id}/history`, {
+        headers: getAuthHeaders(false)
+    })
+        .then(async res => {
+            if (res.status === 401) {
+                handleLogout(true);
+                throw new Error('Brak autoryzacji');
+            }
+            if (!res.ok) throw new Error('Błąd HTTP ' + res.status);
+            return res.json();
+        })
+        .then(data => renderHistoryTable(data, `Historia dla ${label}: ${data.length} wpis(ów)`))
+        .catch(err => {
+            if (err.message !== 'Brak autoryzacji') {
+                setStatus('Błąd pobierania historii certyfikatu: ' + err.message, true);
             }
         });
 }

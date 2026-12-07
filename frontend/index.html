@@ -150,7 +150,12 @@
 
         <!-- ================= EKRAN 3: HISTORIA ZMIAN ================= -->
         <main id="view-history" class="view">
-            <h2>Historia zmian (Audit Log)</h2>
+            <div class="history-header">
+                <h2 id="historyTitle">Historia zmian (Audit Log)</h2>
+                <button id="showAllHistoryBtn" class="btn-cancel" style="display: none;" onclick="loadHistory()">
+                    Pokaż całą historię
+                </button>
+            </div>
             <p style="color: #94a3b8; font-size: 0.9rem;">
                 Rejestr operacji dodania, modyfikacji i usunięcia rekordów z tabeli <code>certificate_history</code>.
             </p>
