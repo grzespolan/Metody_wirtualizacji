@@ -366,6 +366,27 @@ def create_issuer(issuer_data: IssuerCreate, current_user: dict = Depends(get_cu
             return new_issuer
 
 
+@app.delete("/issuers/{issuer_id}")
+def delete_issuer(issuer_id: int, current_user: dict = Depends(get_current_user)):
+    with get_db_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                "DELETE FROM issuers WHERE id = %s RETURNING id, name;",
+                [issuer_id]
+            )
+            deleted = cur.fetchone()
+
+            if deleted is None:
+                raise HTTPException(
+                    status_code=404,
+                    detail="Wystawca o podanym ID nie istnieje"
+                )
+
+            conn.commit()
+            invalidate_cache("issuers:list", "certificates:list")
+            return {"message": f"Wystawca o ID {issuer_id} ({deleted['name']}) został pomyślnie usunięty"}
+
+
 # --- Endpointy dla certyfikatów (certificates) ---
 
 @app.get("/certificates")

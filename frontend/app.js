@@ -235,22 +235,29 @@ function loadIssuers() {
             return res.json();
         })
         .then(data => {
+            const logged = isLoggedIn();
             setStatus('Pomyślnie pobrano ' + data.length + ' wystawców z backendu (JSON)');
             const tbody = document.getElementById('issuerList');
             tbody.innerHTML = '';
 
             if (data.length === 0) {
-                tbody.innerHTML = '<tr><td colspan="3" style="text-align:center; color:#94a3b8;">Brak zarejestrowanych wystawców.</td></tr>';
+                tbody.innerHTML = `<tr><td colspan="${logged ? 4 : 3}" style="text-align:center; color:#94a3b8;">Brak zarejestrowanych wystawców.</td></tr>`;
                 return;
             }
 
             data.forEach(item => {
                 const tr = document.createElement('tr');
                 const websiteLink = item.website ? `<a class="external-link" href="${item.website}" target="_blank">${item.website}</a>` : '<em style="color:#64748b;">Brak</em>';
+                const actionsHtml = logged
+                    ? `<td class="actions-cell">
+                           <button class="btn-delete" onclick="handleDeleteIssuer(${item.id})">Usuń</button>
+                       </td>`
+                    : '';
                 tr.innerHTML = `
                     <td>${item.id}</td>
                     <td><strong>${item.name}</strong></td>
                     <td>${websiteLink}</td>
+                    ${actionsHtml}
                 `;
                 tbody.appendChild(tr);
             });
@@ -488,9 +495,41 @@ function handleAddIssuer(event) {
             setStatus('Pomyślnie dodano nowego wystawcę!');
             document.getElementById('addIssuerForm').reset();
             loadIssuers();
+            loadIssuersDropdown();
         })
         .catch(err => {
             if (err.message !== 'Brak autoryzacji') setStatus('Błąd: ' + err.message, true);
+        });
+}
+
+// --- USUWANIE WYSTAWCY (DELETE /api/issuers/{id}) ---
+function handleDeleteIssuer(id) {
+    if (!confirm(`Czy na pewno chcesz usunąć wystawcę o ID ${id}?`)) {
+        return;
+    }
+
+    fetch(`/api/issuers/${id}`, {
+        method: 'DELETE',
+        headers: getAuthHeaders(false)
+    })
+        .then(async res => {
+            if (res.status === 401) {
+                handleLogout(true);
+                throw new Error('Brak autoryzacji');
+            }
+            const data = await res.json();
+            if (!res.ok) {
+                throw new Error(data.detail || 'Błąd usuwania wystawcy');
+            }
+            return data;
+        })
+        .then(data => {
+            setStatus(data.message);
+            loadIssuers();
+            loadIssuersDropdown();
+        })
+        .catch(err => {
+            if (err.message !== 'Brak autoryzacji') setStatus('Błąd usuwania wystawcy: ' + err.message, true);
         });
 }
 

@@ -80,6 +80,7 @@ Wymiana danych odbywa się w formacie JSON (`application/json`). Opcjonalny nag�
 ### 3. Wystawcy (`/issuers`)
 * `GET /issuers` – lista zarejestrowanych urzędów certyfikacji.
 * `POST /issuers` – dodanie nowego wystawcy (kod 201 lub kod 400 przy błędzie walidacji).
+* `DELETE /issuers/{id}` – usunięcie wystawcy (kod 200 lub 404).
 
 ### 4. Diagnostyka (`/health`, `/metrics`)
 * `GET /health` – sprawdzenie stanu aplikacji i łączności z PostgreSQL (zwraca kod 200 lub 503).
@@ -223,9 +224,9 @@ Backend wykorzystuje **Redis** (`redis:7-alpine`) do cachowania często odpytywa
 
 Aplikacja posiada system kont użytkowników w tabeli `users` (hasła hashowane przez `bcrypt`) oraz autoryzację opartą o tokeny **JWT (`HS256`)** z kluczem `JWT_SECRET` w pliku `.env`:
 * **Niezalogowany użytkownik**: może przeglądać listy certyfikatów i wystawców (`GET /certificates`, `GET /issuers`).
-* **Zalogowany użytkownik**: po zalogowaniu (`POST /auth/login`) lub rejestracji (`POST /auth/register`) odblokowuje dodawanie, edycję, usuwanie rekordów oraz podgląd historii zmian (`GET /history`).
+* **Zalogowany użytkownik**: po zalogowaniu (`POST /auth/login`) lub rejestracji (`POST /auth/register`, hasło min. 8 znaków, wielka i mała litera oraz cyfra) odblokowuje dodawanie, edycję, usuwanie rekordów oraz podgląd historii zmian (`GET /history`).
 * **Integracja z historią zmian**: autor każdej zmiany (`changed_by` w `certificate_history`) jest pobierany bezpośrednio z podpisanego tokena JWT zalogowanego użytkownika.
-* Domyślne konto startowe: `admin` / `admin123`.
+* Domyślne konto startowe: `admin` / `Admin123`.
 
 ---
 

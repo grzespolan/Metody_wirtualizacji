@@ -263,6 +263,24 @@ def test_create_issuer_invalid_name():
     assert res.status_code == 400
 
 
+# usuwanie wystawcy (tworzymy tymczasowego, usuwamy, sprawdzamy 404 dla braku)
+def test_delete_issuer():
+    headers = get_auth_headers()
+    created = requests.post(
+        f"{BASE_URL}/issuers",
+        json={"name": "Temp Issuer CA", "website": "https://temp.ca"},
+        headers=headers
+    )
+    assert created.status_code == 201
+    issuer_id = created.json()["id"]
+
+    res_del = requests.delete(f"{BASE_URL}/issuers/{issuer_id}", headers=headers)
+    assert res_del.status_code == 200
+
+    res_missing = requests.delete(f"{BASE_URL}/issuers/999999", headers=headers)
+    assert res_missing.status_code == 404
+
+
 # pobranie calej historii zmian (wymaga logowania)
 def test_get_history():
     headers = get_auth_headers()
