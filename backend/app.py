@@ -87,7 +87,12 @@ JWT_ALGORITHM = "HS256"
 JWT_EXPIRE_MINUTES = 60
 security = HTTPBearer(auto_error=False)
 
-redis_client = redis.from_url(REDIS_URL, decode_responses=True, socket_connect_timeout=1)
+redis_client = redis.from_url(
+    REDIS_URL,
+    decode_responses=True,
+    socket_connect_timeout=0.5,
+    socket_timeout=0.5,
+)
 
 
 def hash_password(password: str) -> str:
