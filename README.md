@@ -202,7 +202,7 @@ Manifesty znajdują się w katalogu `k8s/` (zawierają `Secret`, `PersistentVolu
 
 Uruchomienie w lokalnym klastrze (np. Docker Desktop Kubernetes):
 ```bash
-docker build -t tls-backend:latest ./backend
+docker build -t tls-backend:v2 ./backend
 docker build -t tls-frontend:latest ./frontend
 kubectl apply -f k8s/
 ```

@@ -87,11 +87,15 @@ JWT_ALGORITHM = "HS256"
 JWT_EXPIRE_MINUTES = 60
 security = HTTPBearer(auto_error=False)
 
-redis_client = redis.from_url(
-    REDIS_URL,
-    decode_responses=True,
-    socket_connect_timeout=0.5,
-    socket_timeout=0.5,
+redis_client = (
+    redis.from_url(
+        REDIS_URL,
+        decode_responses=True,
+        socket_connect_timeout=0.5,
+        socket_timeout=0.5,
+    )
+    if REDIS_URL
+    else None
 )
 
 
@@ -143,6 +147,8 @@ def get_current_user(credentials: HTTPAuthorizationCredentials | None = Depends(
 
 def get_cached_json(key: str):
     """Pobiera dane JSON z cache Redis (z bezpiecznym fallbackiem przy awarii Redisa)."""
+    if redis_client is None:
+        return None
     try:
         cached = redis_client.get(key)
         return json.loads(cached) if cached is not None else None
@@ -152,6 +158,8 @@ def get_cached_json(key: str):
 
 def set_cached_json(key: str, value, ttl: int = CACHE_TTL_SECONDS):
     """Zapisuje dane w cache Redis z określonym czasem życia (TTL)."""
+    if redis_client is None:
+        return
     try:
         redis_client.setex(key, ttl, json.dumps(value, default=str))
     except redis.RedisError:
@@ -160,6 +168,8 @@ def set_cached_json(key: str, value, ttl: int = CACHE_TTL_SECONDS):
 
 def invalidate_cache(*keys: str):
     """Usuwa wskazane klucze z cache Redis po modyfikacji danych."""
+    if redis_client is None:
+        return
     try:
         if keys:
             redis_client.delete(*keys)
@@ -697,11 +707,14 @@ def health_check():
         with get_db_connection() as conn:
             with conn.cursor() as cur:
                 cur.execute("SELECT 1;")
-        redis_status = "connected"
-        try:
-            redis_client.ping()
-        except redis.RedisError:
-            redis_status = "unavailable"
+        if redis_client is None:
+            redis_status = "disabled"
+        else:
+            redis_status = "connected"
+            try:
+                redis_client.ping()
+            except redis.RedisError:
+                redis_status = "unavailable"
         return {"status": "healthy", "database": "connected", "redis": redis_status}
     except Exception as e:
         raise HTTPException(

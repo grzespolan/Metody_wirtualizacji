@@ -19,7 +19,7 @@ spec:
           command: ["sh", "-c", "until pg_isready -h db -p 5432 -U certuser; do echo czekam na baze; sleep 2; done"]
       containers:
         - name: backend
-          image: tls-backend:latest
+          image: tls-backend:v2
           imagePullPolicy: IfNotPresent
           ports:
             - containerPort: 8000
@@ -29,6 +29,8 @@ spec:
                 secretKeyRef:
                   name: db-secret
                   key: DATABASE_URL
+            - name: REDIS_URL
+              value: ""
           readinessProbe:
             httpGet:
               path: /health
