@@ -1,0 +1,61 @@
+# ==================== ŚCIĄGA TESTOWA PROJEKTU ====================
+#
+# 1. START DOCKER COMPOSE I SPRAWDZENIE KONTENERÓW (6 usług)
+#    docker compose down && docker compose up --build -d
+#    docker compose ps
+#    -> Sprawdź czy db, redis, backend mają status (healthy).
+#    -> Sprawdź czy db NIE ma opublikowanego portu (brak 0.0.0.0:5432).
+#
+# 2. HEALTHCHECK (Postgres + Redis)
+#    curl.exe -i http://localhost:8000/health
+#    -> Oczekiwane 200 OK: {"status":"healthy","database":"connected","redis":"connected"}
+#
+# 3. TESTY AUTOMATYCZNE API (wszystkie endpointy, błędy 400/401/404, historia)
+#    pytest -v
+#    -> Wszystkie 23 testy powinny przejść (PASSED).
+#
+# 4. TEST REDIS CACHE (X-Cache: MISS / HIT)
+#    curl.exe -i http://localhost:8000/certificates
+#    -> 1. zapytanie: nagłówek X-Cache: MISS
+#    -> 2. zapytanie (<60s): nagłówek X-Cache: HIT
+#    -> Po POST/PUT/DELETE cache się czyści i kolejne GET znów daje MISS.
+#    -> To samo dla: curl.exe -i http://localhost:8000/issuers
+#
+# 5. TEST FRONTENDU, JWT, READ-ONLY I HISTORII ZMIAN (http://localhost:8080)
+#    a) Bez logowania: widać tylko listy Certyfikatów i Wystawców (tryb Read-Only, brak edycji i Historii).
+#    b) Zaloguj się: admin / Admin123 (lub zarejestruj nowe konto: min. 8 znaków, duża+mała litera, cyfra).
+#    c) Po zalogowaniu: dodaj/edytuj/usuń certyfikat oraz wystawcę (status wylicza się z daty).
+#    d) Ekran 3: Historia zmian -> wpis ma akcję (CREATED/UPDATED/DELETED), czas i autora z tokena JWT.
+#    e) Wyloguj -> UI wraca do trybu Read-Only.
+#    f) Swagger UI (opcjonalnie): http://localhost:8000/docs
+#
+# 6. TEST PROMETHEUS + GRAFANA (Monitoring)
+#    a) Surowe metryki:   http://localhost:8000/metrics
+#    b) Prometheus:       http://localhost:9090/targets  -> backend musi mieć State: UP
+#    c) Grafana:          http://localhost:3000 (dane logowania z .env lub domyślne)
+#       -> Dashboards -> "TLS Monitor - Backend Metrics" (4 panele).
+#       -> Odpal w trakcie "pytest -v" i obserwuj skok ruchu HTTP na wykresach.
+#
+# 7. TEST TRWAŁOŚCI DANYCH (Wolumen db_data)
+#    Dodaj rekord w UI -> docker compose down (BEZ -v!) -> docker compose up -d
+#    -> Dodany rekord i historia zmian nadal są w bazie.
+#
+# 8. TEST KUBERNETESA (Docker Desktop Kubernetes)
+#    docker compose down
+#    docker build -t tls-backend:v2 ./backend
+#    docker build -t tls-frontend:latest ./frontend
+#    kubectl apply -f k8s/
+#    kubectl get pods,svc,pvc    # db=ClusterIP, db-pvc=Bound, pody=Running
+#
+#    Osobne terminale (NIE zamykać w trakcie testów):
+#    Terminal 1: kubectl port-forward svc/frontend 30080:80   -> http://localhost:30080
+#    Terminal 2: kubectl port-forward svc/backend 30800:8000
+#    Terminal 3 (testy pytest na k8s):
+#      $env:API_URL="http://localhost:30800"
+#      pytest -v
+#      Remove-Item Env:API_URL
+#
+#    Test samonaprawy i sprzątanie po k8s:
+#    kubectl delete pod -l app=backend && kubectl get pods -w
+#    kubectl delete -f k8s/
+# =================================================================
