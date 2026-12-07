@@ -75,13 +75,13 @@ services:
       # http://localhost:9090/targets
       # http://localhost:3000
 
-  grafana:   # login,haslo: admin,admin
+  grafana:   
     image: grafana/grafana:latest
     restart: unless-stopped
     ports: ["3000:3000"]
     environment:
-      - GF_SECURITY_ADMIN_USER=admin
-      - GF_SECURITY_ADMIN_PASSWORD=admin
+      - GF_SECURITY_ADMIN_USER=${GF_SECURITY_ADMIN_USER:-admin}
+      - GF_SECURITY_ADMIN_PASSWORD=${GF_SECURITY_ADMIN_PASSWORD:-changeme}
     volumes:
       - grafana_data:/var/lib/grafana
       - ./grafana/provisioning:/etc/grafana/provisioning:ro
