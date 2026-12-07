@@ -64,7 +64,7 @@ pip install -r backend/requirements.txt && pytest -v
 
 ## Lista endpointów API
 
-Wymiana danych odbywa się w formacie JSON (`application/json`). Opcjonalny nagłówek `X-User` pozwala zapisać w historii, kto dokonał zmiany (domyślnie: `admin`).
+Wymiana danych odbywa się w formacie JSON (`application/json`). Operacje modyfikujące dane oraz odczyt historii wymagają tokena JWT w nagłówku `Authorization: Bearer <token>`.
 
 ### 1. Certyfikaty (`/certificates`)
 * `GET /certificates` – lista wszystkich certyfikatów z wyliczonym statusem i dniami do wygaśnięcia.
@@ -82,7 +82,12 @@ Wymiana danych odbywa się w formacie JSON (`application/json`). Opcjonalny nag�
 * `POST /issuers` – dodanie nowego wystawcy (kod 201 lub kod 400 przy błędzie walidacji).
 * `DELETE /issuers/{id}` – usunięcie wystawcy (kod 200 lub 404).
 
-### 4. Diagnostyka (`/health`, `/metrics`)
+### 4. Autoryzacja (`/auth`)
+* `POST /auth/register` – rejestracja nowego konta (kod 201 lub 400 przy słabym haśle / zajętym loginie).
+* `POST /auth/login` – logowanie i wygenerowanie tokena JWT (kod 200 lub 401).
+* `GET /auth/me` – dane aktualnie zalogowanego użytkownika (wymaga tokena).
+
+### 5. Diagnostyka (`/health`, `/metrics`)
 * `GET /health` – sprawdzenie stanu aplikacji i łączności z PostgreSQL (zwraca kod 200 lub 503).
 * `GET /metrics` – metryki aplikacji i zapytań HTTP w formacie Prometheusa.
 
