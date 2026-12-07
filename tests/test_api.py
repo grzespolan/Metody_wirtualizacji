@@ -4,17 +4,28 @@ import requests
 BASE_URL = os.getenv("API_URL", "http://localhost:8000")
 ADMIN_USER = os.getenv("TEST_ADMIN_USER", "admin")
 ADMIN_PASSWORD = os.getenv("TEST_ADMIN_PASSWORD", "Admin123")
+SYSTEM_USER = os.getenv("TEST_SYSTEM_USER", "system")
+SYSTEM_PASSWORD = os.getenv("TEST_SYSTEM_PASSWORD", "SystemTest123")
+
+_cached_system_token: str | None = None
 
 
 def get_auth_headers(extra: dict | None = None) -> dict:
-    """Loguje się jako admin i zwraca nagłówki z tokenem Bearer."""
-    res = requests.post(
-        f"{BASE_URL}/auth/login",
-        json={"username": ADMIN_USER, "password": ADMIN_PASSWORD}
-    )
-    assert res.status_code == 200
-    token = res.json()["access_token"]
-    headers = {"Authorization": f"Bearer {token}"}
+    """Rejestruje (jesli nie istnieje) i loguje konto 'system' dla testow automatycznych."""
+    global _cached_system_token
+    if _cached_system_token is None:
+        requests.post(
+            f"{BASE_URL}/auth/register",
+            json={"username": SYSTEM_USER, "password": SYSTEM_PASSWORD}
+        )
+        res = requests.post(
+            f"{BASE_URL}/auth/login",
+            json={"username": SYSTEM_USER, "password": SYSTEM_PASSWORD}
+        )
+        assert res.status_code == 200
+        _cached_system_token = res.json()["access_token"]
+
+    headers = {"Authorization": f"Bearer {_cached_system_token}"}
     if extra:
         headers.update(extra)
     return headers
@@ -328,7 +339,7 @@ def test_history_logging_on_changes():
     assert len(entries) >= 2
     ostatni = entries[0]
     assert ostatni["action"] == "UPDATED"
-    assert ostatni["changed_by"] == ADMIN_USER
+    assert ostatni["changed_by"] == SYSTEM_USER
     assert "nowa-nazwa-audyt.pl" in ostatni["domain"]
 
     # 4. usuwamy certyfikat i sprawdzamy wpis DELETED w ogolnym audit logu
@@ -342,7 +353,7 @@ def test_history_logging_on_changes():
     deleted_entries = [
         h for h in all_history
         if h["action"] == "DELETED"
-        and h["changed_by"] == ADMIN_USER
+        and h["changed_by"] == SYSTEM_USER
         and h["domain"] == "nowa-nazwa-audyt.pl"
     ]
     assert len(deleted_entries) >= 1
